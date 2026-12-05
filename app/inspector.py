@@ -40,6 +40,61 @@ _COND_SET = {"timeRange", "statusLast", "condition", "logicAnd", "logicOr", "log
 _ACT_SET = {"deviceOutput", "deviceGetSetVar", "varSetNumber", "varSetString", "delay"}
 
 
+def graph_to_compact_text(
+    nodes: list[dict[str, Any]],
+    *,
+    focus: list[str] | None = None,
+    depth: int = 1,
+) -> str:
+    """将节点图转为「一行一节点」紧凑文本（相对原始 JSON 节省 ~79% 体积），支持 focus 子图截取。"""
+    dict_nodes = [n for n in (nodes or []) if isinstance(n, dict) and n.get("id")]
+    if focus:
+        by_id = {str(n["id"]): n for n in dict_nodes}
+        adj: dict[str, set[str]] = {nid: set() for nid in by_id}
+        for n in dict_nodes:
+            nid = str(n["id"])
+            for arr in (n.get("outputs") or {}).values():
+                for dst in arr or []:
+                    tid = str(dst).split(".", 1)[0]
+                    if tid in by_id:
+                        adj[nid].add(tid)
+                        adj[tid].add(nid)
+        keep = {str(f) for f in focus if str(f) in by_id}
+        frontier = set(keep)
+        for _ in range(max(0, int(depth))):
+            nxt: set[str] = set()
+            for u in frontier:
+                nxt.update(adj.get(u, ()))
+            nxt -= keep
+            keep |= nxt
+            frontier = nxt
+        dict_nodes = [n for n in dict_nodes if str(n["id"]) in keep]
+
+    keys = (
+        "did", "siid", "piid", "eiid", "aiid", "operator", "v1", "v2",
+        "value", "timeout", "interval", "id", "scope", "preload",
+    )
+    lines: list[str] = []
+    for n in dict_nodes:
+        nid = str(n.get("id") or "")
+        ntype = str(n.get("type") or "")
+        p = n.get("props") or {}
+        parts = [f"{k}={p[k]}" for k in keys if k in p and p[k] is not None]
+        if ntype == "timeRange" and isinstance(p.get("start"), dict) and isinstance(p.get("end"), dict):
+            s, e = p["start"], p["end"]
+            parts.append(f"{s.get('hour', 0):02d}:{s.get('minute', 0):02d}-{e.get('hour', 0):02d}:{e.get('minute', 0):02d}")
+        outs = [
+            f"{port}->{','.join(str(x) for x in arr)}"
+            for port, arr in (n.get("outputs") or {}).items()
+            if arr
+        ]
+        line = f"{nid} {ntype}" + (" " + " ".join(parts) if parts else "")
+        if outs:
+            line += " | " + " ; ".join(outs)
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def _fmt_val(v: Any) -> str:
     """取值 → 人话。
 

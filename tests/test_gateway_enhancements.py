@@ -176,3 +176,81 @@ async def test_get_logs_chronological_and_dedup(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(gw, "call", fake_call)
     rows = await gw.get_logs(pages=3)
     assert rows == ["line_old_1", "line_old_2", "line_new_1", "line_new_2"]
+
+
+def test_paginated_device_list_room_mapping_and_consumables(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_api(path: str, data: dict[str, Any]) -> dict[str, Any]:
+        if path == "/app/v2/homeroom/gethome_merged":
+            return {
+                "code": 0,
+                "result": {
+                    "homelist": [{
+                        "id": "1001",
+                        "name": "测试之家",
+                        "uid": 999,
+                        "roomlist": [{"name": "客厅", "dids": ["d1", "d2"]}],
+                    }]
+                },
+            }
+        if path == "/app/home/home_device_list":
+            if not data.get("start_did"):
+                return {"code": 0, "result": {"device_info": [{"did": "d1", "name": "灯1"}], "has_more": True, "max_did": "d1"}}
+            return {"code": 0, "result": {"device_info": [{"did": "d2", "name": "传感器2"}], "has_more": False, "max_did": ""}}
+        if path == "/app/v2/home/standard_consumable_items":
+            return {
+                "code": 0,
+                "result": {
+                    "items": [{
+                        "consumes_data": [
+                            {"did": "d2", "name": "传感器2", "details": [{"description": "电池", "value": "5", "consumable_type": "battery"}]}
+                        ]
+                    }]
+                },
+            }
+        raise AssertionError(f"unexpected path: {path}")
+
+    monkeypatch.setattr(xiaomi_cloud, "_api", fake_api)
+    devs = xiaomi_cloud.device_list()
+    assert len(devs) == 2
+    assert {d["did"]: d.get("roomName") for d in devs} == {"d1": "客厅", "d2": "客厅"}
+
+    cons = xiaomi_cloud.consumables()
+    assert len(cons) == 1 and cons[0]["percent"] == 5 and cons[0]["name"] == "传感器2"
+
+
+def test_compiler_layout_spacing_compact_text_and_global_var_validation() -> None:
+    nb = compiler._NodeBuilder()
+    n1 = nb.add("onLoad", depth=0)
+    n2 = nb.add("delay", {"timeout": 3000}, depth=1)
+    n3 = nb.add("delay", {"timeout": 3000}, depth=1)
+    assert n2["cfg"]["pos"]["x"] - n1["cfg"]["pos"]["x"] == 400
+    assert n3["cfg"]["pos"]["y"] - n2["cfg"]["pos"]["y"] == 190
+
+    txt = inspector.graph_to_compact_text([
+        _base_node("n1", "onLoad", outputs={"output": ["n2.input"]}),
+        _base_node("n2", "delay", inputs={"input": None}, outputs={"output": ["n3.trigger"]}, props={"timeout": 5000}),
+        _base_node("n3", "deviceOutput", inputs={"trigger": None}, props={"did": "d1", "siid": 2, "piid": 1, "value": False}),
+    ], focus=["n1"], depth=1)
+    assert "n1 onLoad" in txt and "n2 delay" in txt and "n3 deviceOutput" not in txt
+
+    plan = {
+        "placement": "gateway_only",
+        "gateway_graph": {
+            "nodes": [
+                _base_node("ol1", "onLoad", outputs={"output": ["vs1.input"]}),
+                _base_node(
+                    "vs1",
+                    "varSetNumber",
+                    inputs={"input": None},
+                    props={"id": "V_MISSING", "scope": "global", "elements": [{"type": "const", "value": "1"}]},
+                ),
+            ]
+        },
+    }
+    res_miss = validator.validate_plan(plan, {"devices": [], "hub_dids": []}, gateway_vars=[{"id": "V_OK", "type": "number", "is_global": True}])
+    assert not res_miss["ok"] and any("不存在" in e for e in res_miss["errors"])
+
+    plan["gateway_graph"]["nodes"][1]["props"]["id"] = "V_STR"
+    res_type = validator.validate_plan(plan, {"devices": [], "hub_dids": []}, gateway_vars=[{"id": "V_STR", "type": "string", "is_global": True}])
+    assert not res_type["ok"] and any("类型为 string" in e for e in res_type["errors"])
+

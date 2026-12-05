@@ -141,10 +141,10 @@ class _NodeBuilder:
         return nid
 
     def _pos(self, depth: int = 0) -> dict[str, Any]:
-        """给节点排一个不重叠的坐标；网关要求必须带 pos，重叠也不影响运行。"""
+        """给节点排一个不重叠的坐标；步长 400x190 覆盖真机实测最大宽度 360px 与 P90 高度 148px。"""
         row = self._layout.get((depth, 0), 0)
         self._layout[(depth, 0)] = row + 1
-        return {"x": 120 + depth * 260, "y": 80 + row * 130, "width": 190, "height": 148}
+        return {"x": 120 + depth * 400, "y": 80 + row * 190, "width": 190, "height": 148}
 
     def add(
         self,

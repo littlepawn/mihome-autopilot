@@ -135,8 +135,16 @@ def _register_tools(mcp: FastMCP) -> None:
             "每步带中文设备名和属性名。判断「为什么不触发」必须先用它看清链路结构。"
         ),
     )
-    async def get_automation_detail(automation_id: str) -> dict[str, Any]:
-        return await chat_tools.run_tool("get_automation_detail", {"automation_id": automation_id})
+    async def get_automation_detail(
+        automation_id: str,
+        format: str = "full",
+        focus: list[str] | None = None,
+        depth: int = 1,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"automation_id": automation_id, "format": format, "depth": depth}
+        if focus:
+            payload["focus"] = focus
+        return await chat_tools.run_tool("get_automation_detail", payload)
 
     @mcp.tool(
         name="diagnose_automation",

@@ -588,11 +588,48 @@ def _validate_operators(graph: dict[str, Any], errors: list[str]) -> None:
             errors.append(f"节点 {nid}({ntype})：{exc}")
 
 
+def _validate_global_variables(
+    graph: dict[str, Any],
+    gateway_vars: list[dict[str, Any]] | None,
+    errors: list[str],
+) -> None:
+    if gateway_vars is None:
+        return
+    known: dict[str, str] = {}
+    for v in gateway_vars:
+        if not isinstance(v, dict) or not v.get("id"):
+            continue
+        scope = str(v.get("scope") or ("global" if v.get("is_global", True) else "local"))
+        if scope == "global":
+            known[str(v["id"])] = str(v.get("type") or v.get("varType") or "")
+    for n in graph.get("nodes") or []:
+        if not isinstance(n, dict):
+            continue
+        ntype = str(n.get("type") or "")
+        if ntype not in ("varChange", "varGet", "varSetNumber", "varSetString"):
+            continue
+        p = n.get("props") or {}
+        sc = str(p.get("scope") or "global")
+        vid = str(p.get("id") or "")
+        if sc != "global" or not vid:
+            continue
+        nid = str(n.get("id") or "")
+        if vid not in known:
+            errors.append(f"节点 {nid}（{ntype}）引用的中枢全局变量「{vid}」不存在")
+            continue
+        vt = known[vid]
+        if ntype == "varSetNumber" and vt and vt != "number":
+            errors.append(f"节点 {nid}（varSetNumber）写入全局变量「{vid}」，但该变量类型为 {vt}")
+        elif ntype == "varSetString" and vt and vt != "string":
+            errors.append(f"节点 {nid}（varSetString）写入全局变量「{vid}」，但该变量类型为 {vt}")
+
+
 def validate_plan(
     plan: dict[str, Any],
     home_profile: dict[str, Any],
     *,
     learned_rules: list[dict[str, Any]] | None = None,
+    gateway_vars: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -608,6 +645,7 @@ def validate_plan(
     if plan.get("gateway_graph"):
         _validate_gateway_graph(plan["gateway_graph"], dev_map, hub_dids, errors, warnings)
         _validate_operators(plan["gateway_graph"], errors)
+        _validate_global_variables(plan["gateway_graph"], gateway_vars, errors)
     if plan.get("mihome_scene"):
         _validate_mihome_scene(plan["mihome_scene"], prefix, errors, warnings)
     if not plan.get("gateway_graph") and not plan.get("mihome_scene"):

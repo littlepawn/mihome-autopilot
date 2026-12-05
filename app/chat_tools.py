@@ -630,6 +630,18 @@ async def t_get_automation_detail(args: dict[str, Any]) -> dict[str, Any]:
         parsed = inspector.parse_gateway_graph(graph, cfg, dev_map, var_list)
     except Exception as exc:  # noqa: BLE001
         return _err(f"读取自动化 {gid} 失败：{exc}")
+    if str(args.get("format") or "full").lower() == "text":
+        focus_arg = args.get("focus")
+        focus_list = [str(x) for x in focus_arg] if isinstance(focus_arg, list) else None
+        depth_val = int(args.get("depth") or 1)
+        return _ok(
+            id=parsed["id"],
+            name=parsed["name"],
+            enabled=parsed["enable"],
+            node_count=parsed["node_count"],
+            format="text",
+            text=inspector.graph_to_compact_text(graph.get("nodes") or [], focus=focus_list, depth=depth_val),
+        )
     return _ok(
         id=parsed["id"], name=parsed["name"], enabled=parsed["enable"], node_count=parsed["node_count"],
         triggers=[c["summary"] for c in parsed["triggers"]],

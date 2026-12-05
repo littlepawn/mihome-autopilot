@@ -313,12 +313,38 @@ def _api(path: str, payload: dict[str, Any], cred: dict[str, Any] | None = None,
 
 # ---------------------------------------------------------------- 读接口
 def homes() -> list[dict[str, Any]]:
+    try:
+        d = _api(
+            "/app/v2/homeroom/gethome_merged",
+            {"fg": True, "fetch_share": True, "fetch_share_dev": True,
+             "fetch_cariot": True, "limit": 300, "app_ver": 7, "plat_form": 0},
+        )
+        hl = ((d.get("result") or {}).get("homelist")) or []
+        if hl:
+            out: list[dict[str, Any]] = []
+            for h in hl:
+                if not h.get("id"):
+                    continue
+                rooms = h.get("roomlist") or []
+                out.append({
+                    "id": str(h.get("id") or ""),
+                    "name": str(h.get("name") or ""),
+                    "uid": int(h.get("uid") or 0),
+                    "roomlist": rooms,
+                    "manual_count": len(rooms),
+                })
+            out.sort(key=lambda h: (h["manual_count"] > 0, "家" in h["name"], h["manual_count"]), reverse=True)
+            return out
+    except CloudError:
+        pass
     d = _api(f"{SCENE_PATH}/GetAllHomeManualSceneList", {})
-    out: list[dict[str, Any]] = []
+    out = []
     for h in d.get("result") or []:
         out.append({
             "id": str(h.get("home_id") or ""),
             "name": str(h.get("home_name") or ""),
+            "uid": 0,
+            "roomlist": [],
             "manual_count": len(h.get("manual_scene_info_list") or h.get("scene_list") or []),
         })
     out.sort(key=lambda h: (h["manual_count"] > 0, "家" in h["name"], h["manual_count"]), reverse=True)
@@ -326,8 +352,90 @@ def homes() -> list[dict[str, Any]]:
 
 
 def device_list() -> list[dict[str, Any]]:
+    """分页拉取全部家庭设备（/home/home_device_list + gethome_merged 房间映射），失败回退旧接口。"""
+    try:
+        hl = homes()
+        rmap: dict[str, str] = {}
+        for h in hl:
+            for rm in (h.get("roomlist") or []):
+                rname = str(rm.get("name") or "").strip()
+                if rname:
+                    for did in (rm.get("dids") or []):
+                        rmap[str(did)] = rname
+        by_did: dict[str, dict[str, Any]] = {}
+        for h in hl:
+            if not h.get("uid"):
+                continue
+            start_did = ""
+            for _ in range(20):
+                d = _api(
+                    "/app/home/home_device_list",
+                    {
+                        "home_owner": int(h["uid"]),
+                        "home_id": int(h["id"]),
+                        "limit": 200,
+                        "start_did": start_did,
+                        "get_split_device": True,
+                        "support_smart_home": True,
+                        "get_cariot_device": True,
+                        "get_third_device": True,
+                    },
+                )
+                res = d.get("result") or {}
+                for item in (res.get("device_info") or []):
+                    if not isinstance(item, dict) or not item.get("did"):
+                        continue
+                    did = str(item["did"])
+                    if did not in by_did:
+                        entry = dict(item)
+                        entry.setdefault("home_id", str(h["id"]))
+                        if not entry.get("roomName") and did in rmap:
+                            entry["roomName"] = rmap[did]
+                        by_did[did] = entry
+                nxt = str(res.get("max_did") or "")
+                if not (res.get("has_more") and nxt and nxt != start_did):
+                    break
+                start_did = nxt
+        if by_did:
+            return list(by_did.values())
+    except CloudError:
+        pass
     d = _api("/app/home/device_list", {"getVirtualModel": False, "getHuamiDevices": 0})
     return ((d.get("result") or {}).get("list")) or []
+
+
+def consumables(home_id: str = "") -> list[dict[str, Any]]:
+    """查询家庭耗材/低电量状态（/v2/home/standard_consumable_items，只读）。"""
+    hl = homes()
+    targets = [h for h in hl if (not home_id or str(h["id"]) == str(home_id)) and h.get("uid")]
+    items: list[dict[str, Any]] = []
+    for h in targets:
+        d = _api(
+            "/app/v2/home/standard_consumable_items",
+            {"home_id": int(h["id"]), "owner_id": int(h["uid"]), "filter_ignore": True},
+        )
+        for grp in ((d.get("result") or {}).get("items")) or []:
+            for ci in (grp.get("consumes_data") or []):
+                det = ci.get("details")
+                if isinstance(det, list) and det:
+                    det = det[0]
+                det = det if isinstance(det, dict) else {}
+                raw_val = det.get("value")
+                try:
+                    pct = int(float(raw_val)) if raw_val not in (None, "") else None
+                except (TypeError, ValueError):
+                    pct = None
+                items.append({
+                    "did": str(ci.get("did") or ""),
+                    "name": ci.get("name") or "",
+                    "home_id": str(h["id"]),
+                    "description": det.get("description") or "",
+                    "consumable_type": det.get("consumable_type") or "",
+                    "value": raw_val,
+                    "percent": pct,
+                })
+    items.sort(key=lambda x: (x["percent"] is None, x["percent"] if x["percent"] is not None else 999, x["name"]))
+    return items
 
 
 def find_hubs() -> list[dict[str, Any]]:
