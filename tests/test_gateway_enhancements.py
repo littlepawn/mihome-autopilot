@@ -254,3 +254,29 @@ def test_compiler_layout_spacing_compact_text_and_global_var_validation() -> Non
     res_type = validator.validate_plan(plan, {"devices": [], "hub_dids": []}, gateway_vars=[{"id": "V_STR", "type": "string", "is_global": True}])
     assert not res_type["ok"] and any("类型为 string" in e for e in res_type["errors"])
 
+
+@pytest.mark.asyncio
+async def test_chat_tools_consumables_and_schema_parity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import chat_tools
+
+    specs = {s["function"]["name"]: s["function"] for s in chat_tools.TOOL_SPECS}
+    assert set(specs.keys()) == set(chat_tools._HANDLERS.keys())
+    assert "get_consumables" in specs
+    detail_props = specs["get_automation_detail"]["parameters"]["properties"]
+    assert {"automation_id", "format", "focus", "depth"} <= set(detail_props.keys())
+
+    monkeypatch.setattr(xiaomi_cloud, "logged_in", lambda: True)
+    monkeypatch.setattr(
+        xiaomi_cloud,
+        "consumables",
+        lambda: [
+            {"did": "d1", "name": "传感器A", "description": "电池", "consumable_type": "CR2032", "percent": 5},
+            {"did": "d2", "name": "传感器B", "description": "电池", "consumable_type": "CR2032", "percent": 80},
+        ],
+    )
+    res = await chat_tools.run_tool("get_consumables", {"low_only": True, "threshold": 20})
+    assert res["ok"] is True
+    assert res["total"] == 2 and res["low_count"] == 1
+    assert res["items"][0]["name"] == "传感器A" and res["items"][0]["percent"] == 5
+
+

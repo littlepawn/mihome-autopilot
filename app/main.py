@@ -351,6 +351,19 @@ def xiaomi_status():
     }
 
 
+@app.get("/api/consumables")
+async def api_consumables(home_id: str = ""):
+    """查询全屋电池电量与耗材状态（只读）。"""
+    if not xiaomi_cloud.logged_in():
+        raise HTTPException(400, "尚未登录米家账号")
+    try:
+        items = await asyncio.to_thread(xiaomi_cloud.consumables, home_id)
+    except xiaomi_cloud.CloudError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    low = [x for x in items if x.get("percent") is not None and x["percent"] <= 20]
+    return {"ok": True, "count": len(items), "low_count": len(low), "items": items}
+
+
 @app.post("/api/xiaomi/qr")
 def xiaomi_qr():
     try:

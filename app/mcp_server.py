@@ -109,6 +109,16 @@ def _register_tools(mcp: FastMCP) -> None:
         return await chat_tools.run_tool("list_devices", {"room": room, "keyword": keyword})
 
     @mcp.tool(
+        name="get_consumables",
+        description=(
+            "查询全屋所有电池电量与滤芯等耗材剩余百分比（米家云 standard_consumable_items）。"
+            "用户问「哪些设备快没电」「电量低」「换电池」「滤芯剩多少」时必须优先调用此工具。"
+        ),
+    )
+    async def get_consumables(low_only: bool = False, threshold: int = 20) -> dict[str, Any]:
+        return await chat_tools.run_tool("get_consumables", {"low_only": low_only, "threshold": threshold})
+
+    @mcp.tool(
         name="get_device_state",
         description=(
             "查某台设备**当前**的属性取值（灯是开是关、温度多少）。"

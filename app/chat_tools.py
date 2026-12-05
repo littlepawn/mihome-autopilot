@@ -114,15 +114,37 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "name": "get_automation_detail",
             "description": (
                 "把一条中枢自动化翻译成人能看懂的步骤：触发条件、条件判断、执行动作，"
-                "每一步都带中文设备名和属性名。"
+                "每一步都带中文设备名和属性名。支持 format='text' 紧凑视图与 focus 子图截取。"
                 "**判断「这条自动化为什么不触发」必须先用它看清链路结构。**"
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "automation_id": {"type": "string", "description": "自动化 id（来自 list_automations）"},
+                    "format": {"type": "string", "enum": ["full", "text"], "description": "输出格式：full=中文步骤，text=一行一节点紧凑文本（省 ~79% token）"},
+                    "focus": {"type": "array", "items": {"type": "string"}, "description": "仅 format='text' 生效：聚焦的节点 id 列表"},
+                    "depth": {"type": "integer", "description": "仅 format='text' 且传 focus 时生效：上下游扩展跳数，默认 1"},
                 },
                 "required": ["automation_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_consumables",
+            "description": (
+                "查询全屋所有电池电量与滤芯等耗材剩余百分比（米家云 standard_consumable_items）。"
+                "**用户问「哪些设备快没电」「电量低」「换电池」「滤芯剩多少」时必须优先调用此工具**，"
+                "不要逐台猜设备调 get_device_state。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "low_only": {"type": "boolean", "description": "是否仅返回低于阈值的低电量/低耗材项，默认 false"},
+                    "threshold": {"type": "integer", "description": "低电量预警阈值百分比（1-100），默认 20"},
+                },
+                "required": [],
             },
         },
     },
@@ -455,9 +477,47 @@ async def t_list_devices(args: dict[str, Any]) -> dict[str, Any]:
             "room": d.get("room_name"),
             "role": d.get("role"),
             "online": d.get("online"),
+            "push_available": d.get("pushAvailable") if "pushAvailable" in d else d.get("push_available"),
             "where": "中枢+云端" if (d.get("in_gateway") and d.get("in_cloud")) else ("中枢" if d.get("in_gateway") else "仅云端"),
         })
     return _ok(count=len(hit), devices=hit[:60])
+
+
+async def t_get_consumables(args: dict[str, Any]) -> dict[str, Any]:
+    """查询全屋电池电量与滤芯等耗材状态（米家云 standard_consumable_items，只读）。"""
+    from . import xiaomi_cloud
+    if not xiaomi_cloud.logged_in():
+        return _err("查询电池电量与耗材需要米家账号登录。请先到「设备与网关」页扫码登录米家。")
+    try:
+        raw = await asyncio.to_thread(xiaomi_cloud.consumables)
+    except Exception as exc:  # noqa: BLE001
+        return _err(f"查询米家耗材/电量失败：{exc}")
+    prof = _profile() or {}
+    dev_map = {str(d.get("did") or ""): d for d in (prof.get("devices") or []) if isinstance(d, dict)}
+    th = max(1, min(int(args.get("threshold") or 20), 100))
+    low_only = bool(args.get("low_only"))
+    items: list[dict[str, Any]] = []
+    for it in raw:
+        did = str(it.get("did") or "")
+        d = dev_map.get(did) or {}
+        items.append({
+            "did": did,
+            "name": it.get("name") or d.get("name") or did,
+            "room": d.get("room_name") or "",
+            "description": it.get("description") or "",
+            "consumable_type": it.get("consumable_type") or "",
+            "percent": it.get("percent"),
+        })
+    low_items = [x for x in items if x["percent"] is not None and x["percent"] <= th]
+    shown = low_items if low_only else items
+    return _ok(
+        total=len(items),
+        threshold=th,
+        low_count=len(low_items),
+        low_items=low_items,
+        items=shown[:100],
+        truncated=len(shown) > 100,
+    )
 
 
 async def t_get_device_state(args: dict[str, Any]) -> dict[str, Any]:
@@ -959,6 +1019,7 @@ async def t_request_automation_toggle(args: dict[str, Any]) -> dict[str, Any]:
 _HANDLERS = {
     "get_home_overview": t_get_home_overview,
     "list_devices": t_list_devices,
+    "get_consumables": t_get_consumables,
     "get_device_state": t_get_device_state,
     "get_device_capabilities": t_get_device_capabilities,
     "get_scene_logs": t_get_scene_logs,
