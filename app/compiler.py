@@ -57,6 +57,12 @@ _NODE_VERSION = {
     "varSetString": 1,
     "onLoad": 0,
     "nop": 0,
+    "register": 0,
+    "onlyNTimes": 1,
+    "counter": 1,
+    "modeSwitch": 1,
+    "deviceInputSetVar": 1,
+    "deviceGetSetVar": 1,
 }
 
 # 输入端口名（值恒为 None，网关自己回填连线）
@@ -82,6 +88,11 @@ _NODE_INPUT_PORTS = {
     "loop": ["start", "stop"],
     "nop": [],
     "register": ["setTrue", "setFalse"],
+    "onlyNTimes": ["input", "zero"],
+    "counter": ["input", "zero"],
+    "modeSwitch": ["input"],
+    "deviceInputSetVar": [],
+    "deviceGetSetVar": ["input"],
 }
 
 # 输出端口名
@@ -89,6 +100,7 @@ _NODE_OUTPUT_PORTS = {
     "condition": ["met", "unmet"],
     "deviceGet": ["output", "output2"],
     "varGet": ["output", "output2"],
+    "modeSwitch": ["output0", "output1"],
 }
 
 
@@ -292,7 +304,7 @@ def _hhmm_obj(hhmm: str) -> dict[str, int]:
 _OP_BY_DTYPE: dict[str, set[str]] = {
     "boolean": {"="},
     "int": {"=", "!=", ">", ">=", "<", "<=", "include", "between"},
-    "float": {"=", "!=", ">", ">=", "<", "<=", "include"},
+    "float": {"=", "!=", ">", ">=", "<", "<=", "include", "between"},
 }
 
 # 变量节点（varGet / varChange）没有 dtype 概念，网关对它们只认这几个。
@@ -480,17 +492,18 @@ def _build_gateway_condition(
         vname = str(c.get("name") or vid)
         op = normalize_var_operator(c.get("operator"))
         val = c.get("value")
-        vg = nb.add("varGet", {"scope": sc, "id": vid, "operator": op, "v1": val})
-        nb.connect(trig_src[0], vg, trig_src[1], "input")
+        # 实机与 Pin 颜色模型：状态条件（接入 condition.condition / logicAnd）必须用 varChange（event|state），
+        # varGet 仅输出瞬态事件，不能直接接状态输入端口。
+        vc = nb.add("varChange", {"scope": sc, "id": vid, "operator": op, "v1": val, "preload": True})
         var_refs.append(f"读取「{vname}」({sc})")
         desc_list.append(f"变量「{vname}」{op} {_fmt_val(val)}")
-        return vg, "output"
+        return vc, "output"
 
     if kind == "time_range":
         start = str(c.get("start_hhmm") or "00:00")
         end = str(c.get("end_hhmm") or "23:59")
-        # 真机里 start/end 是 {hour,minute,second} 对象，且 timeRange 没有输入端口
-        # （它是被 trigger 拉起的条件源，不是串在链上的闸门）
+        # 实机验证（线上 45 条 timeRange 连线中 41 条直连 logicAnd、4 条直连 condition.condition）：
+        # timeRange.output 为 event|state，可直接作为状态条件接入 logicAnd / logicOr / condition.condition。
         tr = nb.add("timeRange", {
             "start": _hhmm_obj(start),
             "end": _hhmm_obj(end),
@@ -498,16 +511,7 @@ def _build_gateway_condition(
             "mingTextShow": False,
         })
         desc_list.append(f"时间段 {start}~{end}")
-        # ⚠️ timeRange 不输出布尔电平，不能直接当 logicAnd/logicOr 的输入。
-        # 网关侧它只在「当前时刻是否在窗口内」时向外发事件；把它当电平值门用
-        # 会得到永远不成立的条件。
-        # 正确接法：经过一个 condition 节点转成真值，再喂给逻辑门。
-        cnode = nb.add("condition")
-        nb.connect(tr, cnode, "output", "trigger")
-        # condition 的 trigger 与 condition 都接同一个 timeRange 输出：
-        # 这样「进入/离开时间窗」的那一刻就会重新求值。
-        nb.connect(tr, cnode, "output", "condition")
-        return cnode, "met"
+        return tr, "output"
 
     dev = _dev_or_err(profile, str(c.get("did") or ""), "条件")
     d_siid, d_piid = _default_siid_piid(dev, "trigger")

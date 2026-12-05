@@ -334,7 +334,7 @@ def parse_gateway_logs(
     q_low = (q or "").strip().lower()
     for line in raw_rows or []:
         parts = str(line).split("|")
-        if len(parts) < 6:
+        if len(parts) < 5:
             continue
         try:
             ts_ms = int(parts[1])
@@ -347,7 +347,27 @@ def parse_gateway_logs(
         node = parts[4].strip()
         gname = gid_names.get(gid, gid)
         item: dict[str, Any] | None = None
-        if kind == "e":
+        if kind == "r" and len(parts) == 5:
+            cfg_raw = node
+            state_txt = "规则配置变更"
+            try:
+                cfg_obj = json.loads(cfg_raw)
+                if isinstance(cfg_obj, dict) and isinstance(cfg_obj.get("enable"), bool):
+                    state_txt = "规则启用" if cfg_obj["enable"] else "规则停用"
+            except Exception:  # noqa: BLE001
+                pass
+            item = {
+                "ts": ts_ms / 1000.0,
+                "kind": "rule",
+                "ok": 1,
+                "gid": gid,
+                "name": gname,
+                "node": "",
+                "code": "",
+                "msg": state_txt,
+                "text": f"{gname}｜{state_txt}",
+            }
+        elif kind == "e" and len(parts) >= 6:
             code = parts[5].strip() if len(parts) > 5 else ""
             msg = parts[6].strip() if len(parts) > 6 else ""
             item = {

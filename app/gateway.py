@@ -98,15 +98,24 @@ class GatewayManager:
             port = int(port or gw_cfg.get("port") or 80)
 
             if not host and hub_did and xiaomi_cloud.logged_in():
-                # ⚠️ find_hubs() 是同步 httpx（云端最高 25s 超时），必须丢线程池。
-                # 直接在事件循环里调会把 WS 保活、聊天 SSE、进化循环一起冻住。
-                # 下面 fetch_passcode 早就用了 to_thread，这里漏了 —— 同一个函数里
-                # 两种标准并存，说明是遗漏而不是有意为之。
-                _hubs = await asyncio.to_thread(xiaomi_cloud.find_hubs)
-                for h in _hubs:
-                    if str(h.get("did")) == hub_did:
-                        host = str(h.get("localip") or "").strip()
-                        break
+                # 优先用 miIO.get_autowebconfig_url（可自动带出路由器/中控屏中枢的非 80 端口），
+                # 失败时回退到 find_hubs() 的 localip。均放线程池避免阻塞事件循环。
+                try:
+                    gw_url = await asyncio.to_thread(xiaomi_cloud.fetch_gateway_url, hub_did)
+                    from urllib.parse import urlparse
+                    parsed = urlparse(gw_url)
+                    if parsed.hostname:
+                        host = parsed.hostname
+                        if not gw_cfg.get("port") and parsed.port:
+                            port = int(parsed.port)
+                except Exception as exc:  # noqa: BLE001
+                    log.debug("fetch_gateway_url fallback to find_hubs: %s", exc)
+                if not host:
+                    _hubs = await asyncio.to_thread(xiaomi_cloud.find_hubs)
+                    for h in _hubs:
+                        if str(h.get("did")) == hub_did:
+                            host = str(h.get("localip") or "").strip()
+                            break
 
             if not host:
                 raise LinkError("缺少中枢网关局域网 IP（host）")
@@ -302,7 +311,8 @@ class GatewayManager:
           * num=0 是最新一页，越大越旧。一页体量很大，默认只抓 1 页。
         行格式：`level|ts_ms|l|gid|src|dst|value`，其中 src/dst 形如 `<节点id>.<端口名>`。
         """
-        rows: list[str] = []
+        pages_buf: list[list[str]] = []
+        last_chunk: str | None = None
         for page in range(max(1, pages)):
             try:
                 res = await self.call("getLog", {"num": page}, timeout=25.0)
@@ -314,15 +324,23 @@ class GatewayManager:
             elif isinstance(res, dict):
                 chunk = res.get("data") or res.get("logs") or ""
                 if not isinstance(chunk, str):
-                    # 极端情况：网关换成结构化返回，兜一层
                     items = res.get("logs") or res.get("list") or []
-                    rows.extend(str(x) for x in items)
+                    lines = [str(x) for x in items if str(x).strip()]
+                    if lines:
+                        pages_buf.append(lines)
                     continue
             else:
                 chunk = str(res or "")
-            if not chunk:
+            if not chunk or chunk == last_chunk:
                 break
-            rows.extend(line for line in chunk.split("\n") if line.strip())
+            last_chunk = chunk
+            lines = [line for line in chunk.split("\n") if line.strip()]
+            if lines:
+                pages_buf.append(lines)
+        # num=0 是最新页，越大越旧；按时间正序（旧页 → 新页）拼接
+        rows: list[str] = []
+        for page_lines in reversed(pages_buf):
+            rows.extend(page_lines)
         return rows
 
     @staticmethod

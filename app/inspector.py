@@ -8,6 +8,7 @@ from . import spec
 
 _TYPE_LABELS = {
     "deviceInput": "设备状态/事件触发",
+    "deviceInputSetVar": "设备事件写入变量",
     "alarmClock": "定时触发",
     "onLoad": "自动化启用/重载",
     "timeRange": "时间段限制",
@@ -15,20 +16,28 @@ _TYPE_LABELS = {
     "loop": "轮询循环",
     "statusLast": "状态持续保持",
     "delay": "延时等待",
+    "eventSequence": "事件顺序触发",
     "condition": "条件分支",
     "logicAnd": "逻辑与 (AND)",
     "logicOr": "逻辑或 (OR)",
+    "logicNot": "逻辑非 (NOT)",
     "signalOr": "信号合并 (OR)",
+    "register": "状态锁存器",
+    "onlyNTimes": "限次执行",
+    "counter": "计数阈值",
+    "modeSwitch": "多模式轮换",
     "deviceGet": "读取设备当前状态",
+    "deviceGetSetVar": "读取设备写入变量",
     "deviceOutput": "执行设备控制/事件",
     "varGet": "读取中枢变量",
     "varSetNumber": "设置数值变量",
     "varSetString": "设置文本变量",
+    "nop": "画布备注",
 }
 
-_TRIGGER_SET = {"deviceInput", "alarmClock", "onLoad", "varChange", "loop"}
-_COND_SET = {"timeRange", "statusLast", "condition", "logicAnd", "logicOr", "varGet", "deviceGet"}
-_ACT_SET = {"deviceOutput", "varSetNumber", "varSetString", "delay"}
+_TRIGGER_SET = {"deviceInput", "deviceInputSetVar", "alarmClock", "onLoad", "varChange", "loop", "eventSequence", "register"}
+_COND_SET = {"timeRange", "statusLast", "condition", "logicAnd", "logicOr", "logicNot", "signalOr", "onlyNTimes", "counter", "modeSwitch", "varGet", "deviceGet"}
+_ACT_SET = {"deviceOutput", "deviceGetSetVar", "varSetNumber", "varSetString", "delay"}
 
 
 def _fmt_val(v: Any) -> str:

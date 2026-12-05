@@ -427,9 +427,28 @@ def fetch_passcode(did: str, *, force: bool = False) -> str:
     return code
 
 
-def prop_get(did: str, items: list[dict[str, int]]) -> list[dict[str, Any]]:
+def fetch_gateway_url(did: str) -> str:
+    """通过米家云 RPC 获取中枢网关极客版地址（含端口，兼容路由器/中控屏中枢）。"""
+    if not did:
+        raise CloudError("必须指定中枢网关 hub_did")
+    d = _api(f"/app/home/rpc/{did}", {"method": "miIO.get_autowebconfig_url", "params": []})
+    url = str(((d.get("result") or {}).get("url")) or "").strip()
+    if not (url.startswith("http://") or url.startswith("https://")):
+        raise CloudError(f"云端未返回有效网关地址：{str(d)[:200]}")
+    return url
+
+
+def prop_get(
+    did: str,
+    items: list[dict[str, int]],
+    *,
+    datasource: int | None = None,
+) -> list[dict[str, Any]]:
     params = [{"did": str(did), "siid": int(it["siid"]), "piid": int(it["piid"])} for it in items]
-    d = _api(MIOTSPEC_GET, {"params": params})
+    body: dict[str, Any] = {"params": params}
+    if datasource in (1, 2, 3):
+        body["datasource"] = datasource
+    d = _api(MIOTSPEC_GET, body)
     return (d.get("result") or []) or []
 
 

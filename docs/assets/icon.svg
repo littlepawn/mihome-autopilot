@@ -1,55 +1,56 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
   <defs>
-    <linearGradient id="bg-grad" x1="20" y1="16" x2="236" y2="240" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0F172A"/>
-      <stop offset="55%" stop-color="#1E1B4B"/>
-      <stop offset="100%" stop-color="#0C4A6E"/>
+    <linearGradient id="bg" x1="24" y1="16" x2="232" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#151C2A"/>
+      <stop offset="55%" stop-color="#0D121C"/>
+      <stop offset="100%" stop-color="#090D16"/>
     </linearGradient>
-    <linearGradient id="hub-grad" x1="68" y1="88" x2="148" y2="188" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#6366F1"/>
+    <radialGradient id="ambient" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(128 104) rotate(90) scale(118)">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.16"/>
+      <stop offset="58%" stop-color="#FF6A00" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#090D16" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="128" y1="12" x2="128" y2="244" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="42%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.02"/>
     </linearGradient>
-    <linearGradient id="cloud-grad" x1="112" y1="54" x2="206" y2="128" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FF6900"/>
-      <stop offset="100%" stop-color="#FB923C"/>
+    <linearGradient id="wing-left" x1="68" y1="184" x2="136" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#CBD5E1"/>
+      <stop offset="52%" stop-color="#F1F5F9"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
     </linearGradient>
-    <linearGradient id="bridge-grad" x1="92" y1="104" x2="176" y2="164" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#FF7A18"/>
+    <linearGradient id="wing-right" x1="124" y1="68" x2="190" y2="186" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF9947"/>
+      <stop offset="52%" stop-color="#FF6A00"/>
+      <stop offset="100%" stop-color="#E55300"/>
     </linearGradient>
-    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="4" result="blur"/>
-      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
-    </filter>
+    <linearGradient id="core" x1="114" y1="150" x2="142" y2="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fold-shadow" x1="112" y1="108" x2="140" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090D16" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#090D16" stop-opacity="0"/>
+    </linearGradient>
   </defs>
 
   <!-- Squircle 底座 -->
-  <rect x="12" y="12" width="232" height="232" rx="56" fill="url(#bg-grad)"/>
-  <rect x="13" y="13" width="230" height="230" rx="55" stroke="rgba(255,255,255,0.14)" stroke-width="2"/>
+  <rect x="12" y="12" width="232" height="232" rx="58" fill="url(#bg)"/>
+  <rect x="12" y="12" width="232" height="232" rx="58" fill="url(#ambient)"/>
+  <rect x="13" y="13" width="230" height="230" rx="57" stroke="url(#rim)" stroke-width="2"/>
 
-  <!-- 背景装饰网格光环 -->
-  <circle cx="128" cy="128" r="82" stroke="rgba(56,189,248,0.12)" stroke-width="1.5" stroke-dasharray="6 6"/>
+  <!-- 右翼：米家云端暖橙航向翼（与左翼严格镜像对称，斜率 1.9） -->
+  <path d="M128 60L192.4 172.8C195.8 178.8 191.5 186 184.6 186H164.4C160.2 186 156.3 183.7 154.3 180.1L112.6 107.2L128 60Z"
+        fill="url(#wing-right)"/>
+  <!-- 折带交叠微阴影，增强立体层次 -->
+  <path d="M128 60L143.4 87L120.5 121L112.6 107.2L128 60Z" fill="url(#fold-shadow)"/>
 
-  <!-- 右上：米家云端轮廓（暖橙渐变） -->
-  <path d="M132 106C122.06 106 114 97.94 114 88C114 78.79 120.92 71.19 129.85 70.13C133.43 59.56 143.44 52 155.2 52C169.89 52 181.8 63.91 181.8 78.6C181.8 79.48 181.76 80.35 181.67 81.2C189.9 82.89 196.1 90.18 196.1 98.9C196.1 108.84 188.04 116.9 178.1 116.9H132V106Z"
-        fill="url(#cloud-grad)" opacity="0.95"/>
+  <!-- 左翼与无缝圆角顶峰：极简屋顶 / AutoPilot 主翼 -->
+  <path d="M120.4 64.4C123.8 58.4 132.2 58.4 135.6 64.4L143.4 87L101.7 180.1C99.7 183.7 95.8 186 91.6 186H71.4C64.5 186 60.2 178.8 63.6 172.8L120.4 64.4Z"
+        fill="url(#wing-left)"/>
 
-  <!-- 左下：中枢网关本地六边形核心（电光蓝渐变） -->
-  <path d="M98 104L137 126.5V171.5L98 194L59 171.5V126.5L98 104Z"
-        fill="rgba(15,23,42,0.75)" stroke="url(#hub-grad)" stroke-width="5" stroke-linejoin="round"/>
-  <path d="M98 122L121.5 135.5V162.5L98 176L74.5 162.5V135.5L98 122Z"
-        fill="url(#hub-grad)" opacity="0.9"/>
-
-  <!-- 双边同步桥接光轨（上下双向弧线） -->
-  <path d="M134 128C152 128 164 124 170 116" stroke="url(#bridge-grad)" stroke-width="4.5" stroke-linecap="round" filter="url(#glow)"/>
-  <path d="M116 96C106 100 100 106 98 112" stroke="url(#bridge-grad)" stroke-width="4.5" stroke-linecap="round" filter="url(#glow)"/>
-
-  <!-- 桥接节点脉冲点 -->
-  <circle cx="171" cy="115" r="4.5" fill="#FF7A18"/>
-  <circle cx="98" cy="112" r="4.5" fill="#38BDF8"/>
-
-  <!-- 右下：AI 智能星芒（AutoPilot） -->
-  <path d="M186 148L191.2 162.8L206 168L191.2 173.2L186 188L180.8 173.2L166 168L180.8 162.8L186 148Z"
-        fill="#F8FAFC" filter="url(#glow)"/>
-  <circle cx="204" cy="148" r="3" fill="#38BDF8"/>
+  <!-- 中枢本地核心：悬浮电光蓝节点（两侧留白呼吸感） -->
+  <circle cx="128" cy="167" r="16.5" fill="url(#core)"/>
+  <circle cx="128" cy="167" r="6" fill="#F8FAFC"/>
 </svg>

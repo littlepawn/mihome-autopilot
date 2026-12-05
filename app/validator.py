@@ -7,7 +7,144 @@ from typing import Any
 from . import bridge as bridge_mod
 from . import config, device_facts, spec, store
 
-_TRIGGER_TYPES = {"onLoad", "alarmClock", "deviceInput", "timeRange", "varChange", "loop"}
+_TRIGGER_TYPES = {
+    "onLoad", "alarmClock", "deviceInput", "deviceInputSetVar",
+    "timeRange", "varChange", "loop",
+}
+
+# Pin 颜色语义（对照实机与官方极客版前端）：
+# - _STATE_ONLY_INPUT_TYPES：仅接受状态电平（state / event|state）输出
+# - _EVENT_ONLY_OUTPUT_TYPES：仅输出瞬态事件（event），不能接入状态端口
+_STATE_ONLY_INPUT_TYPES = {"logicAnd", "logicOr", "logicNot", "statusLast"}
+_EVENT_ONLY_OUTPUT_TYPES = {
+    "alarmClock", "delay", "deviceOutput", "deviceGet", "varGet",
+    "condition", "loop", "signalOr", "onlyNTimes", "modeSwitch",
+    "onLoad", "deviceInputSetVar", "deviceGetSetVar",
+    "varSetNumber", "varSetString", "eventSequence",
+}
+_NODE_ID_RE = re.compile(r"^[A-Za-z0-9]+$")
+
+# 1:1 复刻官方极客版前端 varSetNumber 算术表达式校验
+_EXPR_OPS = {
+    ",": ("comma", 0),
+    "+": ("add", 1),
+    "-": ("sub", 1),
+    "*": ("mul", 2),
+    "/": ("div", 2),
+    "%": ("mod", 2),
+}
+_EXPR_FUNCS: dict[str, tuple[int | None, int | None]] = {
+    "": (1, None),
+    "abs": (1, None), "pow": (2, None), "log": (2, None),
+    "sin": (1, None), "cos": (1, None), "tan": (1, None),
+    "asin": (1, None), "acos": (1, None), "atan": (1, None),
+    "max": (None, 1), "min": (None, 1),
+    "round": (1, None), "floor": (1, None), "ceil": (1, None),
+    "rand": (0, None), "randint": (2, None),
+    "now": (0, None), "year": (0, None), "month": (0, None),
+    "date": (0, None), "day": (0, None), "hours": (0, None),
+    "minutes": (0, None), "seconds": (0, None),
+    "pi": (0, None), "e": (0, None),
+}
+_UNARY_PRECEDERS = {"e", "+", "-", "*", "/", "%"}
+
+
+def _eval_expr_arity(text: str) -> int:
+    s = text.strip()
+    chosen_name, chosen_pri = "number", 4
+    split_idx: int | None = None
+    depth = 0
+    for i, ch in enumerate(s):
+        if ch == "(":
+            if depth == 0 and chosen_pri > 3:
+                chosen_name, chosen_pri = "func", 3
+                split_idx = i
+            depth += 1
+            continue
+        if ch == ")":
+            depth -= 1
+            if depth < 0:
+                raise ValueError("括号不匹配")
+            continue
+        if depth != 0:
+            continue
+        if ch in ("+", "-"):
+            j = i - 1
+            while j >= 0 and s[j] == " ":
+                j -= 1
+            if j >= 0 and s[j] in _UNARY_PRECEDERS:
+                continue
+        op = _EXPR_OPS.get(ch)
+        if op is not None and op[1] <= chosen_pri:
+            chosen_name, chosen_pri = op
+            split_idx = i
+    if depth != 0:
+        raise ValueError("括号未闭合")
+    if chosen_name == "comma":
+        assert split_idx is not None
+        return _eval_expr_arity(s[:split_idx]) + _eval_expr_arity(s[split_idx + 1:])
+    if chosen_name in ("add", "sub"):
+        assert split_idx is not None
+        left = s[:split_idx]
+        lc = 1 if not left.strip() else _eval_expr_arity(left)
+        rc = _eval_expr_arity(s[split_idx + 1:])
+        if lc != 1 or rc != 1:
+            raise ValueError("二元运算操作数不合法")
+        return 1
+    if chosen_name in ("mul", "div", "mod"):
+        assert split_idx is not None
+        if _eval_expr_arity(s[:split_idx]) != 1 or _eval_expr_arity(s[split_idx + 1:]) != 1:
+            raise ValueError("二元运算操作数不合法")
+        return 1
+    if chosen_name == "func":
+        assert split_idx is not None
+        if not s.endswith(")"):
+            raise ValueError("函数调用或括号后存在多余内容")
+        fname = s[:split_idx].strip()
+        fdef = _EXPR_FUNCS.get(fname)
+        if fdef is None:
+            raise ValueError(f"不支持的函数「{fname}」")
+        inner = s[split_idx + 1:-1]
+        argc = 0 if not inner.strip() else _eval_expr_arity(inner)
+        exact, min_a = fdef
+        if exact is not None and argc != exact:
+            raise ValueError(f"函数「{fname or '()'}」需要 {exact} 个参数，实际 {argc} 个")
+        if min_a is not None and argc < min_a:
+            raise ValueError(f"函数「{fname}」至少需要 {min_a} 个参数")
+        return 1
+    if not s:
+        raise ValueError("缺少操作数")
+    if s == "$":
+        return 1
+    try:
+        float(s)
+    except ValueError:
+        raise ValueError(f"非法操作数「{s}」") from None
+    return 1
+
+
+def check_var_expr(elements: Any) -> str | None:
+    """校验 varSetNumber 的 props.elements 算术表达式，非法返回错误原因。"""
+    if not isinstance(elements, list) or not elements:
+        return "varSetNumber 的 elements 不能为空"
+    parts: list[str] = []
+    for idx, el in enumerate(elements):
+        if not isinstance(el, dict):
+            return f"elements[{idx}] 必须是对象"
+        et = str(el.get("type") or "")
+        if et == "const":
+            parts.append(str(el.get("value") if el.get("value") is not None else ""))
+        elif et == "var":
+            if not str(el.get("id") or el.get("value") or "").strip():
+                return f"elements[{idx}] 缺少变量 id"
+            parts.append("$")
+        else:
+            parts.append(str(el.get("value") if el.get("value") is not None else "$"))
+    try:
+        _eval_expr_arity("".join(parts))
+    except ValueError as exc:
+        return str(exc)
+    return None
 
 # 网关 setGraph 的硬性格式要求（实测 -10002 逐字段试出来的）。
 # 这几条不满足时网关会直接拒收整张图，属于「部署必失败」，必须在校验阶段拦下。
@@ -30,17 +167,20 @@ _VALUE_PORTS = {
     "logicAnd": ("input",),      # inputN
     "logicOr": ("input",),
     "logicNot": ("input",),
-    "register": ("setTrue", "setFalse"),
+    "statusLast": ("input",),
     "condition": ("condition",),
 }
 _EVENT_PORTS = {
     "condition": ("trigger",),
     "loop": ("start", "stop"),
+    "register": ("setTrue", "setFalse"),
+    "onlyNTimes": ("input", "zero"),
+    "counter": ("input", "zero"),
+    "modeSwitch": ("input",),
     "deviceOutput": ("trigger",),
     "deviceGet": ("input",),
+    "deviceGetSetVar": ("input",),
     "delay": ("input",),
-    "statusLast": ("input",),
-    "nop": ("input",),
 }
 
 
@@ -93,27 +233,36 @@ def _validate_wiring(
                 f"这条自动化的判断会只生效一路。请给每路上游分配独立端口。"
             )
 
-    # ③ timeRange 是「时间源」不是「闸门」：它没有输入端口，只能接到
-    #    condition.trigger 当触发器用，或直接当条件源喂给逻辑门。
-    #    把它当普通条件串进 logicAnd.input 是错的（它不输出电平真值）。
+    # ③ timeRange 是时间窗口源（event|state）：无输入端口，输出既可连到
+    #    logicAnd/logicOr/logicNot/condition.condition 做状态与门，也可作事件源。
     for n in nodes:
         nid = str(n.get("id") or "")
-        if str(n.get("type")) != "timeRange":
-            continue
-        if nid != "timeRange" and (n.get("inputs") or {}) :
-            errors.append(f"timeRange 节点 {nid} 不应该有输入端口（它是时间源，不是闸门）")
+        ntype = str(n.get("type") or "")
+        if ntype == "timeRange" and nid != "timeRange" and (n.get("inputs") or {}):
+            errors.append(f"timeRange 节点 {nid} 不应该有输入端口（它是时间窗口源，不是闸门）")
+
+    # ④ nop 禁止连入/连出；Pin 颜色兼容校验（纯事件输出不能连到纯状态输入）
+    for n in nodes:
+        nid = str(n.get("id") or "")
+        ntype = str(n.get("type") or "")
         for port, dsts in (n.get("outputs") or {}).items():
             for dst in dsts or []:
                 if "." not in str(dst):
                     continue
                 d_id, d_port = str(dst).rsplit(".", 1)
-                d_type = str((by_id.get(d_id) or {}).get("type") or "")
-                if d_type in ("logicAnd", "logicOr") and d_port.startswith("input"):
-                    errors.append(
-                        f"timeRange 节点 {nid} 直接连到了 {d_id}.{d_port}（逻辑门输入）。"
-                        f"timeRange 不会输出布尔电平，这样接它永远不起作用。"
-                        f"应改接 condition.trigger。"
-                    )
+                if ntype == "nop":
+                    errors.append(f"备注节点 nop（{nid}）禁止向外连线（{dst}）")
+                d_node = by_id.get(d_id)
+                if not d_node:
+                    continue
+                d_type = str(d_node.get("type") or "")
+                if d_type == "nop":
+                    errors.append(f"节点 {nid}.{port} 禁止连入备注节点 nop（{d_id}）")
+                if ntype in _EVENT_ONLY_OUTPUT_TYPES:
+                    if d_type in _STATE_ONLY_INPUT_TYPES or (d_type == "condition" and d_port == "condition"):
+                        errors.append(
+                            f"节点 {nid}（{ntype}）只输出瞬态事件，不能连到状态输入 {d_id}（{d_type}）.{d_port}"
+                        )
 
     # ② 逻辑类节点悬空输入
     # logicAnd 最严重（整节点不求值），但 logicOr / signalOr 有同类风险：
@@ -219,6 +368,8 @@ def _validate_gateway_graph(
             continue
         if nid in ids:
             errors.append(f"节点 id 重复：{nid}")
+        if not _NODE_ID_RE.match(nid):
+            warnings.append(f"节点 id「{nid}」含非字母数字字符，建议改用 [A-Za-z0-9]+ 以兼容官方编辑器")
         ids.add(nid)
         by_id[nid] = n
         _validate_node_shape(nid, n, errors)
@@ -270,13 +421,19 @@ def _validate_gateway_graph(
         if ntype == "loop" and "start" not in wired_in.get(nid, set()):
             errors.append(f"loop 节点 {nid} 缺少 start 连线，将永远不会启动")
 
+        # varSetNumber 算术表达式语法校验（与官方极客版前端 1:1 对齐）
+        if ntype == "varSetNumber" and props.get("elements") is not None:
+            expr_err = check_var_expr(props.get("elements"))
+            if expr_err:
+                errors.append(f"varSetNumber 节点 {nid} 表达式非法：{expr_err}")
+
         # 中枢全局变量写入提醒（不阻塞，但提示影响面）
         if ntype in ("varSetNumber", "varSetString") and str(props.get("scope") or "") == "global":
             vid = str(props.get("id") or "")
             warnings.append(f"节点 {nid} 将写入中枢全局变量「{vid}」，可能影响其他引用该变量的自动化")
 
         # 设备与 Spec 校验
-        if ntype in ("deviceInput", "deviceOutput", "deviceGet"):
+        if ntype in ("deviceInput", "deviceInputSetVar", "deviceOutput", "deviceGet", "deviceGetSetVar"):
             did = str(props.get("did") or "")
             if not did:
                 errors.append(f"{ntype} 节点 {nid} 缺少 did")
@@ -286,6 +443,13 @@ def _validate_gateway_graph(
             if not dev and not is_hub:
                 errors.append(f"{ntype} 节点 {nid} 引用的设备 did={did} 不在当前家庭画像中")
                 continue
+            if ntype in ("deviceInput", "deviceInputSetVar") and dev:
+                push_ok = dev.get("pushAvailable") if "pushAvailable" in dev else dev.get("push_available")
+                if push_ok is False:
+                    warnings.append(
+                        f"{ntype} 节点 {nid} 引用的设备「{dev.get('name') or did}」不支持本地推送"
+                        f"（pushAvailable=false），可能无法在网关本地触发"
+                    )
 
             urn = str((cfg.get("urn") if isinstance(cfg, dict) else "") or (dev.get("urn") if dev else "") or "")
             siid = props.get("siid")
