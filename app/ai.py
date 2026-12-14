@@ -22,11 +22,12 @@ from . import config
 _SHARED_CLIENT: httpx.AsyncClient | None = None
 
 
-def _client(timeout: float) -> httpx.AsyncClient:
+def _client(timeout: float = 30.0) -> httpx.AsyncClient:
     """拿共享客户端（按需创建）。
 
     并发首次调用时可能创建两个，多出来那个会被 GC 掉 —— 无害，
     不值得为它加锁（加锁本身在异步里还要小心事件循环绑定）。
+    注意：共享 client 只承载连接池，每次请求必须显式传 `timeout=` 覆盖。
     """
     global _SHARED_CLIENT
     # getattr 兜底：测试里会把 httpx.AsyncClient 换成假对象，它未必有 is_closed
@@ -275,17 +276,18 @@ class AIClient:
             client = _client(20.0)
             if proto == "gemini":
                 url = f"{self.base_url}/models"
-                r = await client.get(url, params={"key": key})
+                r = await client.get(url, headers={"x-goog-api-key": key}, timeout=20.0)
             elif proto == "anthropic":
                 url = f"{self.base_url}/models"
                 r = await client.get(
                     url,
                     headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
+                    timeout=20.0,
                 )
             else:
                 url = f"{self.base_url}/models"
                 hdrs = {"Authorization": f"Bearer {key}"} if key else {}
-                r = await client.get(url, headers=hdrs)
+                r = await client.get(url, headers=hdrs, timeout=20.0)
         except httpx.HTTPError as exc:
             raise AIError(f"拉取模型列表失败：{exc}") from exc
 
@@ -336,6 +338,7 @@ class AIClient:
                         "Content-Type": "application/json",
                     },
                     json=payload,
+                    timeout=self.timeout,
                 )
             elif proto == "gemini":
                 sys_parts = [m["content"] for m in messages if m.get("role") == "system"]
@@ -353,9 +356,9 @@ class AIClient:
                     payload["systemInstruction"] = {"parts": [{"text": "\n\n".join(sys_parts)}]}
                 r = await client.post(
                     f"{self.base_url}/models/{self.model}:generateContent",
-                    params={"key": key},
-                    headers={"Content-Type": "application/json"},
+                    headers={"Content-Type": "application/json", "x-goog-api-key": key},
                     json=payload,
+                    timeout=self.timeout,
                 )
             else:
                 hdrs = {"Content-Type": "application/json"}
@@ -365,6 +368,7 @@ class AIClient:
                     f"{self.base_url}/chat/completions",
                     headers=hdrs,
                     json={"model": self.model, "messages": messages, "temperature": temperature},
+                    timeout=self.timeout,
                 )
         except httpx.HTTPError as exc:
             raise AIError(f"请求 AI 接口失败：{exc}") from exc

@@ -267,11 +267,14 @@ async def fetch(limit: int = _PAGE_LIMIT, since_ts: int | None = None) -> dict[s
         return {"ok": False, "error": str(exc)[:200], "count": 0, "new_failures": []}
     hist = res.get("history") or []
     new_fail = await asyncio.to_thread(save, hist)
+    ts_list = [float(h.get("time") or 0) for h in hist if h.get("time")]
+    page_oldest = min(ts_list) if ts_list else 0.0
     return {
         "ok": True,
         "count": len(hist),
         "new_failures": new_fail,
         "has_more": bool(res.get("hasMore")),
+        "page_oldest_ts": page_oldest,
     }
 
 
@@ -306,10 +309,12 @@ async def sync(hours: float = 72) -> dict[str, Any]:
         new_fail.extend(r.get("new_failures") or [])
         if cnt == 0:
             break
-        oldest = await asyncio.to_thread(_oldest_ts)
-        if not oldest or oldest <= cut:
+        # 用「本页拉回的最旧时间戳」推进翻页游标，而不是整张表的 MIN(ts)；
+        # 否则库里已有更早历史记录时第一页就会误判已到头，中间漏拉。
+        page_oldest = float(r.get("page_oldest_ts") or 0)
+        if not page_oldest or page_oldest <= cut or not r.get("has_more"):
             break
-        cursor = int(oldest) - 1
+        cursor = int(page_oldest) - 1
     return {"ok": True, "count": total, "new_failures": new_fail}
 
 

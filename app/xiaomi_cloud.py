@@ -830,6 +830,7 @@ def scene_delete(
         old = scene_info(scene_id)
     except Exception as exc:  # noqa: BLE001
         if _is_scene_missing(exc):
+            invalidate_scene_cache()
             store.add_audit_log("system", "mihome_scene_delete", "mihome_scene", str(scene_id),
                                 {"already_gone": True})
             return {"scene_id": str(scene_id), "deleted": True, "already_gone": True}

@@ -184,7 +184,7 @@ async def _do_connect(gw_cfg: dict[str, Any], *, reason: str, force: bool) -> di
             "节流生效：%.0f 秒前刚取过码，本次复用旧码重试握手（%s）", since, reason
         )
 
-    if int(_STATE.get("failures") or 0) >= MAX_ATTEMPTS:
+    if not force and int(_STATE.get("failures") or 0) >= MAX_ATTEMPTS:
         return {
             "ok": False, "connected": False,
             "message": f"自动连接已连续失败 {MAX_ATTEMPTS} 次，先停下来避免反复请求云端。"
@@ -192,6 +192,8 @@ async def _do_connect(gw_cfg: dict[str, Any], *, reason: str, force: bool) -> di
                        "或稍后再试。",
             "hub_did": hub_did, "last_error": _STATE.get("last_error") or "",
         }
+    if force:
+        _STATE["failures"] = 0
 
     # ---- 真正连接 ----
     # force=True 时 fresh_passcode=True（用户明确要连，必须给新码）；

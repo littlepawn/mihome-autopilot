@@ -130,10 +130,19 @@ class ChatJob:
         self._last_flush = 0.0
 
     def publish(self, ev: dict[str, Any]) -> None:
+        terminal = ev.get("type") in ("done", "error")
         for q in list(self.subs):
             try:
                 q.put_nowait(ev)
-            except Exception:  # noqa: BLE001  队列满/已关不该影响生成
+            except asyncio.QueueFull:
+                if terminal:
+                    # 终态事件绝不能丢，否则慢客户端 SSE 会永远挂死在 while True
+                    try:
+                        q.get_nowait()
+                        q.put_nowait(ev)
+                    except Exception:  # noqa: BLE001
+                        pass
+            except Exception:  # noqa: BLE001  队列已关不该影响生成
                 pass
 
     def subscribe(self) -> asyncio.Queue:
@@ -212,7 +221,7 @@ def _system_prompt() -> str:
 - 查询类工具随便用。排查米家 App 侧自动化是否执行/失败时，调用 `get_scene_logs` 查真实智能日志。
 - **任何写操作都必须走 `propose_automation` / `request_automation_toggle`**，
   它们只生成待确认卡片，不会真的写入。用户点了确认才算数。
-- `propose_automation` **同时支持中枢网关极客版（`preferred_placement="gateway_only"`）、米家 App 云端（`preferred_placement="mihome_only"`）与跨端混合（`preferred_placement="hybrid"`）**。
+- `propose_automation` **同时支持中枢网关极客版（`preferred_placement="gateway_only"`）、米家 App 云端（`preferred_placement="mihome_only"`）与跨端桥接（`preferred_placement="dual_bridged"`）**。
   创建米家 App 自动化或使用无线开关/遥控器/温湿度触发前，先调 `get_device_capabilities` 获取真实的 TCA `key` / `value`（含 `sub_props`），直接照抄即可，不要猜。
 - 用户手建的自动化（名称不带 `{prefix}` 前缀）**你不能改也不能删**。
   用户要求改的话，告诉他去「自动化」页手动操作，或者建议他新建一条托管的。
@@ -251,11 +260,15 @@ def _trim_messages(messages: list[dict[str, Any]], keep_tail: int = 6) -> list[d
     """把上下文裁到 system + 末尾若干条。
 
     实测长上下文会让上游稳定吐空流，所以空流时必须裁上下文重试，
-    光原样重试等于空转。
+    光原样重试等于空转。注意不能把配对的 assistant(tool_calls) 裁掉而留下孤立的
+    role="tool" 开头，否则 OpenAI 兼容接口会直接 400 拒收。
     """
     sys_msgs = [m for m in messages if m.get("role") == "system"]
     rest = [m for m in messages if m.get("role") != "system"]
-    return sys_msgs + rest[-keep_tail:]
+    tail = rest[-keep_tail:] if keep_tail > 0 else []
+    while tail and tail[0].get("role") == "tool":
+        tail = tail[1:]
+    return sys_msgs + tail
 
 
 async def _force_conclusion(job: ChatJob, ai: ChatAI, messages: list[dict[str, Any]]) -> str:
@@ -461,7 +474,8 @@ async def _chat_worker(job: ChatJob, messages: list[dict[str, Any]], ai: ChatAI)
             "pending": job.pending,
         })
     except asyncio.CancelledError:
-        job.finish("cancelled", job.text or None, "服务停止")
+        job.finish("cancelled", job.text or None, "已取消")
+        job.publish({"type": "error", "job": job.id, "error": "已取消"})
         raise
     except ChatAIError as exc:
         msg = str(exc)

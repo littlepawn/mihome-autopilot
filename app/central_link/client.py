@@ -115,9 +115,19 @@ def _proxy_connect(host: str, port: int, proxy_url: str, timeout: float = 8.0) -
         raise
 
 
+def validate_host(host: str) -> str:
+    """校验网关主机名/IP，防止代理 CONNECT CRLF 注入或非法 WS URL。"""
+    h = str(host or "").strip()
+    if not h:
+        raise ValueError("网关地址不能为空")
+    if any(ch.isspace() or ord(ch) < 32 or ch in "/\\@?#\"'<>" for ch in h):
+        raise ValueError(f"网关地址包含非法字符：{h!r}")
+    return h
+
+
 class CentralLink:
     def __init__(self, host: str, port: int = 80, proxy: str = ""):
-        self.host = host
+        self.host = validate_host(host)
         self.port = port
         self.proxy = (proxy or "").strip()
         self.ws: Any = None
@@ -126,6 +136,7 @@ class CentralLink:
         self.session_established = False
         self._rpc_id = 0
         self._pending: dict[int, asyncio.Future] = {}
+        self._send_lock = asyncio.Lock()
         self._sock: Any = None          # 代理 socket，websockets 接管前归我们管
         self._reader: asyncio.Task | None = None
         self._closed_by_us = False
@@ -184,7 +195,7 @@ class CentralLink:
         self._sock = None       # websockets 已接管，关它不归我们管
         try:
             await self._handshake(passcode)
-        except Exception:
+        except BaseException:
             await self._hard_close()
             raise
         self.session_established = True
@@ -287,7 +298,7 @@ class CentralLink:
         reason = "reader-exit"
         try:
             async for raw in self.ws:
-                if isinstance(raw, str):
+                if isinstance(raw, str) or not raw:
                     continue
                 self.last_rx_at = time.time()
                 dt, body = raw[0], bytes(raw[1:])
@@ -365,7 +376,9 @@ class CentralLink:
             "params": params if params is not None else {},
         }
         try:
-            await self._send(DT_DATA, self.tx.encrypt(codec.encode(payload)))
+            async with self._send_lock:
+                frame = self.tx.encrypt(codec.encode(payload))
+                await self._send(DT_DATA, frame)
             return await asyncio.wait_for(fut, timeout=timeout)
         except asyncio.TimeoutError as exc:
             raise LinkError(f"{name} 调用超时（{timeout}s）") from exc

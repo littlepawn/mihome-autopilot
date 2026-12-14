@@ -294,6 +294,13 @@ def save_home_profile(home_id: str, home_name: str, profile: dict[str, Any]) -> 
             conn.commit()
     finally:
         conn.close()
+    # 画像落库或切换家庭时，让 mihome_scene_ids 的 _KNOWN_HOME_ID 缓存失效，
+    # 避免启动阶段命中 _NO_HOME 后永远短路或沿用旧家庭缓存。
+    try:
+        from . import mihome_scene_ids
+        mihome_scene_ids.invalidate_cache()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def get_current_home_id() -> str:

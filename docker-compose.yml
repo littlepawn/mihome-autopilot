@@ -43,12 +43,12 @@ services:
 
     volumes:
       # 数据（配置、SQLite、MIoT Spec 缓存、备份）—— 必须持久化
-      - ./data:/app/data
+      - ${AUTOPILOT_DATA_DIR:-./data}:/app/data
       # 学到的东西 —— 让「进化」的成果不随容器消失
       - ./knowledge/learned:/app/knowledge/learned
 
     healthcheck:
-      test: ["CMD", "python", "-c", "import os,urllib.request,sys; p=os.environ.get('AUTOPILOT_PORT') or '8788'; sys.exit(0 if urllib.request.urlopen(f'http://127.0.0.1:{p}/healthz', timeout=4).status==200 else 1)"]
+      test: ["CMD", "python", "-c", "import os,urllib.request,sys; p=os.environ.get('AUTOPILOT_PORT') or '8788'; op=urllib.request.build_opener(urllib.request.ProxyHandler({})); sys.exit(0 if op.open(f'http://127.0.0.1:{p}/healthz', timeout=4).status==200 else 1)"]
       interval: 60s
       timeout: 8s
       start_period: 20s

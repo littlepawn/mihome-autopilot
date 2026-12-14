@@ -229,7 +229,7 @@ function renderDevicesTable() {
       <div id="cal-detail-list" class="list-stack hidden" style="margin-top:8px">${qs.map((q) => `
         <div class="item-row">
           <div><strong>${esc(q.room_name)} · ${esc(q.device_name)}</strong><div class="hint">${esc(q.question)}</div></div>
-          <div class="actions">${q.options.map((o) => `<button class="btn" onclick="submitCal('${q.did}','${q.field}','${o.value}')">${o.label}</button>`).join("")}</div>
+          <div class="actions">${q.options.map((o) => `<button class="btn" data-cal-did="${esc(q.did)}" data-cal-field="${esc(q.field)}" data-cal-val="${esc(o.value)}" onclick="submitCal(this.dataset.calDid,this.dataset.calField,this.dataset.calVal)">${esc(o.label)}</button>`).join("")}</div>
         </div>`).join("")}</div>`;
   } else {
     calBanner.classList.add("hidden");
@@ -238,7 +238,7 @@ function renderDevicesTable() {
   const rooms = Object.keys(currentProfile.rooms || {});
   const rSel = $("#dev-room-filter");
   const curRoom = rSel.value || "all";
-  rSel.innerHTML = `<option value="all">全部房间 (${rooms.length})</option>` + rooms.map((r) => `<option value="${r}">${r}</option>`).join("");
+  rSel.innerHTML = `<option value="all">全部房间 (${rooms.length})</option>` + rooms.map((r) => `<option value="${esc(r)}">${esc(r)}</option>`).join("");
   rSel.value = curRoom;
 
   const kw = ($("#dev-search").value || "").trim().toLowerCase();
@@ -1066,8 +1066,8 @@ function renderOverviewTable() {
              <button class="btn danger" onclick="deleteAuto('${mid}')">清理记录</button>
            </div>`
         : `<div class="actions" style="margin-top:0">
-            ${it.gateway_gid ? `<button class="btn" onclick="openDetail('gateway','${it.gateway_gid}')">中枢详情</button>` : ""}
-            ${it.mihome_scene_id ? `<button class="btn" onclick="openDetail('mihome','${it.mihome_scene_id}')">米家详情</button>` : ""}
+            ${it.gateway_gid ? `<button class="btn" onclick="openDetail('gateway','${String(it.gateway_gid).replace(/[^\w.-]/g, "")}')">中枢详情</button>` : ""}
+            ${it.mihome_scene_id ? `<button class="btn" onclick="openDetail('mihome','${String(it.mihome_scene_id).replace(/[^\w.-]/g, "")}')">米家详情</button>` : ""}
             <button class="btn" onclick="toggleAuto('${mid}', ${!it.enabled})">${it.enabled ? "停用" : "启用"}</button>
             <button class="btn" onclick="rollbackAuto('${mid}')">回滚</button>
             <button class="btn danger" onclick="deleteAuto('${mid}')">删除</button>
@@ -1087,7 +1087,7 @@ function renderOverviewTable() {
         <td><strong>${esc(g.name)}</strong></td>
         <td><span class="pill">中枢极客版</span> ${g.is_managed ? '<span class="pill ok">托管</span>' : ""}</td>
         <td><span class="pill ${g.enable ? "ok" : "muted"}">${g.enable ? "已启用" : "已停用"}</span></td>
-        <td><button class="btn" onclick="openDetail('gateway','${g.id}')">查看详情</button></td>
+        <td><button class="btn" onclick="openDetail('gateway','${String(g.id).replace(/[^\w.-]/g, "")}')">查看详情</button></td>
       </tr>`);
     }
   }
@@ -1120,14 +1120,14 @@ window.openDetail = async (source, id) => {
     const d = await api(`/api/overview/automations/${source}/${id}`);
     $("#detail-title").textContent = `${d.name} (${source === "gateway" ? "中枢极客版" : "米家云端"})`;
     const sec = (arr, label) => arr && arr.length ? `<div class="detail-sec"><h4>${label}</h4>${arr.map((x) => `<div>• ${esc(x.summary || x.name)}${x.detail ? "：" + esc(x.detail) : ""}</div>`).join("")}</div>` : "";
-    const vars = (d.used_vars || []).length ? `<div class="detail-sec"><h4>引用的中枢变量</h4><div>${d.used_vars.join("、")}</div></div>` : "";
+    const vars = (d.used_vars || []).length ? `<div class="detail-sec"><h4>引用的中枢变量</h4><div>${d.used_vars.map((v) => esc(v)).join("、")}</div></div>` : "";
     $("#detail-body").innerHTML = `
       <div class="actions" style="margin-top:0">
         <span class="pill ${d.enable ? "ok" : "muted"}">${d.enable ? "已启用" : "已停用"}</span>
         ${d.node_count ? `<span class="pill">节点数：${d.node_count}</span>` : ""}
       </div>
       ${sec(d.triggers, "触发条件")}${sec(d.conditions, "附加条件 / 状态保持")}${sec(d.actions, "执行动作")}${sec(d.others, "其他逻辑节点")}${vars}
-      <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">查看原始 JSON 定义</summary><pre class="json-box">${JSON.stringify(d.raw, null, 2)}</pre></details>`;
+      <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">查看原始 JSON 定义</summary><pre class="json-box">${esc(JSON.stringify(d.raw, null, 2))}</pre></details>`;
     $("#detail-modal").classList.remove("hidden");
   } catch (e) { toast(e.message, "error"); }
 };
@@ -1189,11 +1189,11 @@ function renderVariablesTable() {
     ? `<table class="data-table"><thead><tr><th>变量名称</th><th>作用域</th><th>类型</th><th>当前值</th><th>写者</th><th>读者</th></tr></thead><tbody>
         ${items.map((v) => `<tr>
           <td><strong>${esc(v.name)}</strong><div class="muted" style="font-size:11px">${esc(v.id)}</div></td>
-          <td><span class="pill ${v.is_global ? "warn" : "muted"}">${v.is_global ? "全局" : v.scope}</span></td>
-          <td>${v.type || "-"}</td>
+          <td><span class="pill ${v.is_global ? "warn" : "muted"}">${v.is_global ? "全局" : esc(v.scope)}</span></td>
+          <td>${esc(v.type || "-")}</td>
           <td><code>${esc(JSON.stringify(v.value))}</code></td>
-          <td>${(v.writers || []).join("、") || "-"}</td>
-          <td>${(v.readers || []).join("、") || "-"}</td>
+          <td>${(v.writers || []).map((x) => esc(x)).join("、") || "-"}</td>
+          <td>${(v.readers || []).map((x) => esc(x)).join("、") || "-"}</td>
         </tr>`).join("")}
       </tbody></table>`
     : `<p class="hint">暂无变量数据（请先在「设备与网关」连接中枢网关）。</p>`;
@@ -1246,7 +1246,7 @@ function renderDashboard() {
 
   const rec = (overviewCache.managed || []).slice(0, 5);
   $("#dash-recent-autos").innerHTML = rec.length
-    ? rec.map((it) => `<div class="item-row"><div><strong>${it.name}</strong><div class="muted" style="font-size:12px">${(it.human_summary || {}).action || ""}</div></div><span class="pill ${it.enabled ? "ok" : "muted"}">${it.enabled ? "启用" : "停用"}</span></div>`).join("")
+    ? rec.map((it) => `<div class="item-row"><div><strong>${esc(it.name)}</strong><div class="muted" style="font-size:12px">${esc((it.human_summary || {}).action || "")}</div></div><span class="pill ${it.enabled ? "ok" : "muted"}">${it.enabled ? "启用" : "停用"}</span></div>`).join("")
     : `<p class="hint">暂无托管自动化，点击右上角「+ 新建自动化」开始。</p>`;
 }
 
@@ -1854,7 +1854,7 @@ function chatHandleSSE(ev, ctx) {
     return false;
   }
   if (ev.type === "tool") { chatAddTool(ev.data, ctx.toolBox); return false; }
-  if (ev.type === "pending") { chatAddPending(ev.data, ctx.bubble); return false; }
+  if (ev.type === "pending") { chatAddPending(ev.data, ctx.main || ctx.bubble); return false; }
   if (ev.type === "round") { chatSetState(`第 ${ev.n} 轮`, "muted"); return false; }
   if (ev.type === "error") {
     ctx.errored = true;
@@ -1910,22 +1910,26 @@ async function chatPumpSSE(resp, ctx) {
   const reader = resp.body.getReader();
   const dec = new TextDecoder();
   let buf = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    const parts = buf.split("\n\n");
-    buf = parts.pop() || "";
-    for (const part of parts) {
-      const line = part.trim();
-      if (!line.startsWith("data:")) continue;   // 跳过 ": ping" 心跳
-      let ev;
-      try { ev = JSON.parse(line.slice(5).trim()); } catch (_) { continue; }
-      if (chatHandleSSE(ev, ctx)) return ev.type === "error" ? "error" : "done";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split("\n\n");
+      buf = parts.pop() || "";
+      for (const part of parts) {
+        const line = part.trim();
+        if (!line.startsWith("data:")) continue;   // 跳过 ": ping" 心跳
+        let ev;
+        try { ev = JSON.parse(line.slice(5).trim()); } catch (_) { continue; }
+        if (chatHandleSSE(ev, ctx)) return ev.type === "error" ? "error" : "done";
+      }
     }
+    // 流正常结束但没收到 done/error ⇒ 服务端/代理把连接掐了
+    return "broken";
+  } finally {
+    reader.cancel().catch(() => {});
   }
-  // 流正常结束但没收到 done/error ⇒ 服务端/代理把连接掐了
-  return "broken";
 }
 
 async function chatResumeJob(jobId, ctx) {
@@ -1973,7 +1977,7 @@ async function chatSend(text) {
   toolBox.className = "chat-tools";
   main.appendChild(toolBox);
 
-  const ctx = { acc: "", errored: false, done: false, jobId: null, bubble, toolBox };
+  const ctx = { acc: "", errored: false, done: false, jobId: null, main, bubble, toolBox };
   chatStreaming = true;
   chatSetState("思考中…", "muted");
   const btn = $("#btn-chat-send");
@@ -2028,7 +2032,7 @@ async function chatResumeIfAny() {
   const toolBox = document.createElement("div");
   toolBox.className = "chat-tools";
   main.appendChild(toolBox);
-  const ctx = { acc: "", errored: false, done: false, jobId: job.id, bubble, toolBox };
+  const ctx = { acc: "", errored: false, done: false, jobId: job.id, main, bubble, toolBox };
   chatStreaming = true;
   chatSetState("接续上一轮…", "muted");
   try {

@@ -414,7 +414,13 @@ def _validate_gateway_graph(
         # 暗坑校验：statusLast 必须为毫秒
         if ntype == "statusLast":
             timeout = props.get("timeout")
-            if timeout is None or float(timeout) < 1000:
+            try:
+                t_val = float(timeout) if timeout is not None else None
+            except (TypeError, ValueError):
+                t_val = None
+            if t_val is not None and t_val < 1000:
+                errors.append(f"statusLast 节点 {nid} timeout={timeout} 疑似使用秒而非毫秒（必须 >= 1000）")
+            elif timeout is None:
                 errors.append(f"statusLast 节点 {nid} timeout={timeout} 疑似使用秒而非毫秒（必须 >= 1000）")
 
         # 暗坑校验：loop 必须有 start 输入

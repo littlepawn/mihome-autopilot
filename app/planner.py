@@ -113,7 +113,7 @@ def _build_messages(
     # 米家侧真实可用的触发坐标（含 sc_id / value 形态）。
     # 不注入这段，AI 面对遥控器只会拿 spec 猜 siid/eiid，猜出来的坐标云端查不到。
     mihome_caps = ""
-    if preferred_placement in ("mihome_only", "both", "auto", ""):
+    if preferred_placement in ("mihome_only", "dual_bridged", "auto", ""):
         # 传 user_text：只注入用户这句话里提到的设备，避免 16K 全量把上下文挤爆
         mihome_caps = device_facts.mihome_caps_for_ai(profile, user_text=user_text)
 
@@ -456,7 +456,7 @@ async def rollback_managed(managed_id: str) -> dict[str, Any]:
     # 用户反复启停 10 次就会把真正的 before_update 挤出窗口 →
     # `latest` 变空 → 走进「新建后从未修改过」分支 → **把整条自动化删掉**。
     bks = store.list_backups(
-        limit=2,  # 每面只需要最新一份
+        limit=20,  # 放宽窗口，避免双边规则单面多次修改把另一面的最新改前备份挤出
         managed_id=managed_id,
         reasons=list(_ROLLBACK_REASONS),
     )
@@ -496,10 +496,15 @@ async def rollback_managed(managed_id: str) -> dict[str, Any]:
             log.info("回滚跳过网关侧：现状 %s ≠ 基线 %s", cur_hash, base_hash)
         else:
             try:
+                restored_nodes = snap.get("nodes") or []
                 await gw_manager().update_graph(
-                    item["gateway_gid"], cfg_name, snap.get("nodes") or [],
+                    item["gateway_gid"], cfg_name, restored_nodes,
                     enable=en, managed_id=managed_id, reason="rollback",
                 )
+                # 同步刷新台账里的基线指纹，避免下次再回滚/进化时被误判为「用户手工改过」
+                from .gateway import _sha
+                item.setdefault("compiled", {})["gateway_base_hash"] = _sha(restored_nodes)
+                store.save_managed_automation(item)
                 restored.append("gateway_graph")
             except Exception as exc:  # noqa: BLE001
                 log.warning("回滚网关侧失败：%s", exc)

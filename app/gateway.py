@@ -173,6 +173,9 @@ class GatewayManager:
                     self._state = "error"
                     self._detail = str(exc)
                     raise
+                except asyncio.CancelledError:
+                    await cand.close()
+                    raise
                 except Exception as exc:
                     await cand.close()
                     self._state = "error"
@@ -187,6 +190,7 @@ class GatewayManager:
             self._hub_did = hub_did
             self._host = host
             self._port = port
+            self._reconnect_attempt = 0
             self._state = "connected"
             self._detail = f"已连接中枢网关 {host}:{port}"
             config.save({"gateway": {"hub_did": hub_did, "host": host, "port": port}})
@@ -216,6 +220,11 @@ class GatewayManager:
             await asyncio.sleep(delay)
             if self._manual_close or self._state == "connected":
                 return
+            cfg = config.load()
+            gw_cfg = cfg.get("gateway") or {}
+            if not bool(gw_cfg.get("auto_reconnect", True)):
+                log.info("自动重连已关闭，停止重试")
+                return
             if not xiaomi_cloud.logged_in():
                 self._detail = "连接已断开，且米家未登录，无法自动重连。请到「设备与网关」重新扫码连接。"
                 log.warning("自动重连中止：米家未登录")
@@ -226,7 +235,10 @@ class GatewayManager:
                 return
             try:
                 await self.connect(
-                    hub_did=self._hub_did, host=self._host, port=self._port, fresh_passcode=True
+                    hub_did=str(gw_cfg.get("hub_did") or self._hub_did or ""),
+                    host=str(gw_cfg.get("host") or self._host or ""),
+                    port=int(gw_cfg.get("port") or self._port or 80),
+                    fresh_passcode=True,
                 )
                 if self._state == "connected":
                     self._reconnect_attempt = 0

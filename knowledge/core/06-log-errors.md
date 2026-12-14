@@ -15,7 +15,7 @@ level|ts_ms|l|gid|src|dst|value
 ```
 
 ```
-3|1793156090562|l|1715692739041|RhBgjSxJn6.output|nDGyGrVWCH.setFalse|null
+3|1793156090562|l|1000000000001|RhBgjSxJn6.output|nDGyGrVWCH.setFalse|null
 ```
 
 - `ts_ms`：毫秒时间戳。

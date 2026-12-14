@@ -420,7 +420,7 @@ cron 是 **7 段**：`秒 分 时 日 月 周 年`。
 ```jsonc
 { "command": "act_player_tts",
   "value": ["中央空调已打开", 1],
-  "did": "353610409", "device_name": "Redmi小爱触屏音箱 8",
+  "did": "1234567890", "device_name": "Redmi小爱触屏音箱 8",
   "model": "xiaomi.wifispeaker.x08c",
   "protocol_type": 1 }
 ```

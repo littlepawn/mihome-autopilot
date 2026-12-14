@@ -16,8 +16,8 @@ log = logging.getLogger("autopilot.evolution")
 # 真实日志行格式（实测真机网关 / getLog num=0）：
 #
 #   level|ts_ms|l|gid|src|dst|value
-#   3|1795773499039|l|1724041529071|3.output|7.trigger|null
-#   3|1795849627567|i|1726571145584|9|"餐厅疑似无人，但未关灯"
+#   3|1795773499039|l|1000000000001|3.output|7.trigger|null
+#   3|1795849627567|i|1000000000002|9|"餐厅疑似无人，但未关灯"
 #
 # * level：1=error，3=info（数值，不是 O/E 字母 —— 旧实现按 "O"/"E" 匹配，永远 0 命中）
 # * src / dst：`<节点id>.<端口名>` 或纯 `<节点id>`，是判断链路走到哪一环的唯一依据

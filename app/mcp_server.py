@@ -187,10 +187,45 @@ def _register_tools(mcp: FastMCP) -> None:
         return await chat_tools.run_tool("search_knowledge", {"query": query})
 
     @mcp.tool(
+        name="get_device_capabilities",
+        description=(
+            "查某台设备在米家云端 TCA（真实可用触发条件与动作，含 key/sc_id/value/sub_props）"
+            "与 MIoT 规格摘要。创建米家云端自动化或使用无线开关/遥控器/传感器前先查它，不要猜。"
+        ),
+    )
+    async def get_device_capabilities(did: str) -> dict[str, Any]:
+        return await chat_tools.run_tool("get_device_capabilities", {"did": did})
+
+    @mcp.tool(
+        name="get_scene_logs",
+        description=(
+            "查米家 App 云端智能日志（手机上「智能 → 日志」的真实执行记录），"
+            "可用于排查云端自动化有没有触发、有没有报错。"
+        ),
+    )
+    async def get_scene_logs(
+        only_fail: bool = False,
+        hours: float = 24,
+        query: str = "",
+        refresh: bool = False,
+        limit: int = 30,
+    ) -> dict[str, Any]:
+        return await chat_tools.run_tool(
+            "get_scene_logs",
+            {
+                "only_fail": only_fail,
+                "hours": hours,
+                "query": query,
+                "refresh": refresh,
+                "limit": limit,
+            },
+        )
+
+    @mcp.tool(
         name="propose_automation",
         description=(
             "把想要的自动化编译成方案并做完整静态校验（MIoT 属性、米家云端 TCA、节点格式、暗坑）。"
-            "支持 gateway_only / mihome_only / hybrid / auto。"
+            "支持 gateway_only / mihome_only / dual_bridged / auto。"
             "**只生成方案，不会直接写入。** 返回中文步骤预览 + 校验结果 + confirm_token，"
             "用户需在网页上确认，或（若服务端允许写）调用 confirm_action 落库。"
         ),
@@ -384,9 +419,10 @@ async def list_tools() -> list[Any]:
 
 
 def _registered_tool_names() -> list[str]:
-    """给日志用的工具名清单。构建期拿不到 mcp 实例，故单独维护一份。"""
+    """给日志与设置页用的工具名清单。构建期拿不到 mcp 实例，故单独维护一份。"""
     return [
         "get_home_overview", "list_devices", "get_device_state",
+        "get_consumables", "get_device_capabilities", "get_scene_logs",
         "list_automations", "get_automation_detail", "diagnose_automation",
         "list_variables", "search_knowledge", "propose_automation",
         "request_automation_toggle", "confirm_action",

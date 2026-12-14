@@ -54,6 +54,9 @@ class AutomationSpec:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "AutomationSpec":
+        pref = str(data.get("preferred_placement") or "auto").strip()
+        if pref == "hybrid":
+            pref = "dual_bridged"
         return cls(
             name=str(data.get("name") or "").strip(),
             triggers=[dict(x) for x in (data.get("triggers") or []) if isinstance(x, dict)],
@@ -62,7 +65,7 @@ class AutomationSpec:
             trigger_logic=str(data.get("trigger_logic") or "any").strip(),
             condition_logic=str(data.get("condition_logic") or "all").strip(),
             home_id=str(data.get("home_id") or "").strip(),
-            preferred_placement=str(data.get("preferred_placement") or "auto").strip(),
+            preferred_placement=pref,
             reason=str(data.get("reason") or "").strip(),
         )
 

@@ -35,7 +35,7 @@ xiaomi.switch.2wpro1  prop.2.1 = false → sc_id 53682「关」
 {
   "model": "xiaomi.switch.2wpro1",
   "ptName": "开关",
-  "dids": ["2000446455"],
+  "dids": ["1234567890"],
   "value": {
     "launch": [                       // 触发条件
       {"sc_id": "53681", "src": "device",
@@ -143,8 +143,8 @@ def fetch_tca(*, force: bool = False) -> dict[str, Any]:
             if hit is not None:
                 return hit
         home_id = _KNOWN_HOME_ID
-    elif _KNOWN_HOME_ID == _NO_HOME:
-        # 上次查过确实没有画像。别每次都再开一次库。
+    elif _KNOWN_HOME_ID == _NO_HOME and not force:
+        # 上次查过确实没有画像。别每次都再开一次库（force=True 时允许重查）。
         return {}
     else:
         home_id = store.get_current_home_id()
@@ -343,13 +343,14 @@ def describe_model_tca(model: str) -> dict[str, Any]:
             "json_val_tag": (((it.get("attr_new") or {}).get("params")) or {}).get("json_val_tag"),
         })
     actions = []
-    for it in (entry.get("action") or [])[:25]:
+    for it in (entry.get("action_list") or [])[:25]:
+        pl = it.get("payload") or {}
         actions.append({
             "name": it.get("name") or "",
             "sa_id": it.get("sa_id") or "",
-            "command": it.get("command") or "",
-            "value": it.get("value"),
-            "protocol_type": it.get("protocol_type"),
+            "command": pl.get("command") or it.get("command") or "",
+            "value": pl.get("value") if "value" in pl else it.get("value"),
+            "protocol_type": pl.get("protocol_type") if "protocol_type" in pl else it.get("protocol_type"),
         })
     return {"model": model, "triggers": launches, "actions": actions}
 

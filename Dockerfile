@@ -34,7 +34,7 @@ EXPOSE 8788
 
 # 健康检查跟着端口走，否则改了 AUTOPILOT_PORT 容器永远是 unhealthy
 HEALTHCHECK --interval=60s --timeout=5s --start-period=15s --retries=3 \
-  CMD python -c "import os,urllib.request,sys; p=os.environ.get('AUTOPILOT_PORT') or '8788'; sys.exit(0 if urllib.request.urlopen(f'http://127.0.0.1:{p}/healthz', timeout=4).status==200 else 1)"
+  CMD python -c "import os,urllib.request,sys; p=os.environ.get('AUTOPILOT_PORT') or '8788'; op=urllib.request.build_opener(urllib.request.ProxyHandler({})); sys.exit(0 if op.open(f'http://127.0.0.1:{p}/healthz', timeout=4).status==200 else 1)"
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 # 端口可配：AUTOPILOT_PORT（默认 8788）

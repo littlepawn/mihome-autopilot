@@ -89,6 +89,12 @@ class ChatAI:
         return f"{base}{path}" if base.endswith("/v1") else f"{base}/v1{path}"
 
     def require_key(self) -> None:
+        proto = str(self._cfg.get("protocol") or "openai").strip().lower()
+        if proto and proto != "openai":
+            raise ChatAIError(
+                f"「问 AI」当前仅支持 OpenAI 兼容协议（当前配置为 {proto}）。"
+                "请在「系统设置」把协议切回 OpenAI 兼容接口后再试。"
+            )
         if self.api_key:
             return
         # 本地代理（如 localhost / 127.0.0.1 / host.docker.internal / Ollama）允许免 Key

@@ -40,6 +40,7 @@ from . import (
 )
 from .blueprint import SPEC_SCHEMA_DOC
 from .central_link import LinkError
+from .central_link.client import validate_host
 from .gateway import manager as gw_manager
 
 logging.basicConfig(
@@ -134,12 +135,12 @@ async def _evolution_loop() -> None:
             gw = gw_manager()
             if not gw.status()["connected"]:
                 continue
-            profile = store.get_home_profile()
+            profile = await asyncio.to_thread(store.get_home_profile)
             if not profile:
                 continue
             logs = await gw.get_logs(pages=4)
-            evolution.analyze_device_facts(logs, profile)
-            evolution.run_verifications(logs, profile)
+            await asyncio.to_thread(evolution.analyze_device_facts, logs, profile)
+            await asyncio.to_thread(evolution.run_verifications, logs, profile)
         except asyncio.CancelledError:
             break
         except Exception as exc:
@@ -205,6 +206,7 @@ async def lifespan(_app: FastAPI):
             with contextlib.suppress(asyncio.CancelledError):
                 await t
         await chat.shutdown()
+        await ai_mod.close_shared_client()
         await gw_manager().disconnect()
 
 
@@ -459,9 +461,15 @@ async def gateway_connect(payload: dict = Body(default={})):
             raise HTTPException(400, "端口必须是一个数字（如 80）") from None
         if not (1 <= port <= 65535):
             raise HTTPException(400, "端口超出范围（1-65535）")
+        raw_host = str(payload.get("host") or "").strip()
+        if raw_host:
+            try:
+                raw_host = validate_host(raw_host)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from None
         res = await gw_manager().connect(
             hub_did=str(payload.get("hub_did") or ""),
-            host=str(payload.get("host") or ""),
+            host=raw_host,
             port=port,
             passcode=str(payload.get("passcode") or ""),
         )
@@ -549,8 +557,14 @@ def home_calibrate(payload: dict = Body(...)):
                     dev["role"] = cal["role"]
                 if "spec_hints" in cal:
                     dev["spec_hints"] = cal["spec_hints"]
+                dev["calibration"] = cal
                 dev["calibrated"] = True
                 break
+        if isinstance(profile.get("calibration_questions"), list):
+            profile["calibration_questions"] = [
+                q for q in profile["calibration_questions"]
+                if not (str(q.get("did")) == did and str(q.get("field")) in cal)
+            ]
         store.save_home_profile(
             profile.get("home_id") or "", profile.get("home_name") or "我的家", profile
         )
@@ -875,8 +889,11 @@ async def variables_list(with_usage: bool = True):
 
 @app.get("/api/overview/automations")
 async def overview_automations():
-    prefix = str(config.load().get("managed_prefix") or "[AP]")
+    cfg_all = config.load()
+    prefix = str(cfg_all.get("managed_prefix") or "[AP]")
+    cloud_prefix = str(cfg_all.get("cloud_scene_prefix") or "自动托管")
     managed = store.list_managed_automations()
+    managed_sids = {str(m.get("mihome_scene_id") or "") for m in managed if m.get("mihome_scene_id")}
     gw_items: list[dict[str, Any]] = []
     mh_items: list[dict[str, Any]] = []
 
@@ -913,7 +930,11 @@ async def overview_automations():
                         "source": "mihome",
                         "name": name,
                         "enable": bool(sc.get("enable", True)),
-                        "is_managed": bool(prefix and name.startswith(prefix)),
+                        "is_managed": bool(
+                            sid in managed_sids
+                            or (cloud_prefix and name.startswith(cloud_prefix))
+                            or (prefix and name.startswith(prefix))
+                        ),
                         # 场景不等于是自动化：碰碰贴(NFC)/手动/定时 要能分辨出来
                         "category": category,
                         "trigger_kinds": kinds,
@@ -954,8 +975,12 @@ def overview_mihome_detail(scene_id: str):
     if not xiaomi_cloud.logged_in():
         raise HTTPException(400, "尚未登录米家账号")
     scene = xiaomi_cloud.scene_info(scene_id)
-    prefix = str(config.load().get("managed_prefix") or "[AP]")
-    return inspector.parse_mihome_scene(scene, managed_prefix=prefix)
+    cfg_all = config.load()
+    cloud_prefix = str(cfg_all.get("cloud_scene_prefix") or "自动托管")
+    parsed = inspector.parse_mihome_scene(scene, managed_prefix=cloud_prefix)
+    if not parsed.get("is_managed") and store.find_managed_by_scene_id(scene_id):
+        parsed["is_managed"] = True
+    return parsed
 
 
 @app.get("/api/gateway/logs")
@@ -1088,9 +1113,21 @@ def _job_sse(job: chat.ChatJob, replay: bool = False) -> StreamingResponse:
             if replay:
                 dup = len(job.text) - snap
             while True:
+                if job.status != "running" and q.empty():
+                    if job.status == "done":
+                        yield _sse({"type": "done", "job": job.id, "tools": len(job.tools), "final": job.text})
+                    else:
+                        yield _sse({"type": "error", "job": job.id, "error": job.error or job.status})
+                    break
                 try:
                     ev = await asyncio.wait_for(q.get(), timeout=20)
                 except asyncio.TimeoutError:
+                    if job.status != "running":
+                        if job.status == "done":
+                            yield _sse({"type": "done", "job": job.id, "tools": len(job.tools), "final": job.text})
+                        else:
+                            yield _sse({"type": "error", "job": job.id, "error": job.error or job.status})
+                        break
                     # 心跳：防止中间代理因长时间无数据掐连接
                     yield ": ping\n\n"
                     continue
@@ -1379,12 +1416,15 @@ async def health_overview():
             "counts": {
                 "managed": len(managed),
                 "runtime_checked": 0,
+                "problems": 0,
                 "open_proposals": len(proposals),
                 "offline_devices": len(offline),
+                "device_issues": len(facts_out),
             },
+            "log_window": "",
             "runtime": [],
-            "offline": offline,
-            "facts": facts_out,
+            "offline_devices": offline[:20],
+            "device_facts": facts_out[:20],
             "proposals": proposals,
         }
 

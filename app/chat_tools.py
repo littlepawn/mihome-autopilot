@@ -242,7 +242,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "name": "propose_automation",
             "description": (
                 "把用户想要的自动化编译成方案，并做完整的静态校验（MIoT 属性、米家云端 TCA、节点格式与暗坑检查）。"
-                "**同时支持中枢网关极客版（gateway_only）、米家 App 云端（mihome_only）、跨端混合（hybrid）和自动选择（auto）。**"
+                "**同时支持中枢网关极客版（gateway_only）、米家 App 云端（mihome_only）、跨端桥接（dual_bridged）和自动选择（auto）。**"
                 "只生成待确认卡片，不会直接写入网关或米家云端，等用户点确认才落库。"
                 "用户说「帮我建一个中枢/米家自动化」时都用这个工具。"
             ),
@@ -252,10 +252,10 @@ TOOL_SPECS: list[dict[str, Any]] = [
                     "name": {"type": "string", "description": "自动化名称，简短中文（米家云端模式建议纯中文，不含空格与英文字母）"},
                     "preferred_placement": {
                         "type": "string",
-                        "enum": ["auto", "gateway_only", "mihome_only", "hybrid"],
+                        "enum": ["auto", "gateway_only", "mihome_only", "dual_bridged"],
                         "description": (
                             "部署位置：auto=自动选择（默认）；gateway_only=仅中枢网关极客版（本地运行）；"
-                            "mihome_only=仅米家 App 云端场景；hybrid=中枢与米家跨端联动。"
+                            "mihome_only=仅米家 App 云端场景；dual_bridged=中枢与米家跨端桥接。"
                             "用户明确要求「建到米家 App」时传 mihome_only，要求「建到中枢网关」时传 gateway_only。"
                         ),
                     },
@@ -723,7 +723,11 @@ async def t_diagnose_automation(args: dict[str, Any]) -> dict[str, Any]:
 
     rows = [r for r in (evolution.parse_log_row(x) for x in lines) if r]
     now = time.time()
-    rows = [r for r in rows if r["ts"] >= now - 7 * 86400]  # 日志本身有限，兜个 7 天
+    try:
+        hours = max(0.1, min(float(args.get("hours") or 24), 168.0))
+    except (TypeError, ValueError):
+        hours = 24.0
+    rows = [r for r in rows if r["ts"] >= now - hours * 3600]
 
     # 拿全库图做「节点 id -> 中文含义」映射
     graphs: dict[str, dict[str, Any]] = {}
@@ -942,7 +946,9 @@ async def t_propose_automation(args: dict[str, Any]) -> dict[str, Any]:
     if not prof:
         return _err("还没扫描过家庭设备，无法编译。请先扫描。")
     preferred = str(args.get("preferred_placement") or "auto").strip()
-    if preferred not in ("auto", "gateway_only", "mihome_only", "hybrid"):
+    if preferred == "hybrid":
+        preferred = "dual_bridged"
+    if preferred not in ("auto", "gateway_only", "mihome_only", "dual_bridged"):
         preferred = "auto"
     raw = {
         "name": str(args.get("name") or "聊天创建的自动化"),

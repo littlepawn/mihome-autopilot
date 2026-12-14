@@ -186,6 +186,14 @@ def save(patch: dict[str, Any], *, from_api: bool = False) -> dict[str, Any]:
         ensure_dirs()
         cur = load()
         nxt = _merge(cur, patch)
+        # 安全护栏：修改 ai.base_url 但未同时提供新 api_key 时，清空旧 api_key，
+        # 防止已保存的明文 Key 被两步操作（先换 URL 再调测试接口）外泄到外部地址。
+        if isinstance(ai_patch, dict):
+            new_url = str(ai_patch.get("base_url") or "").strip().rstrip("/")
+            old_url = str((cur.get("ai") or {}).get("base_url") or "").strip().rstrip("/")
+            new_key = str(ai_patch.get("api_key") or "").strip()
+            if new_url and old_url and new_url != old_url and not new_key:
+                nxt.setdefault("ai", {})["api_key"] = ""
         p = config_path()
         fd, tmp = tempfile.mkstemp(dir=str(p.parent), prefix=".cfg-", suffix=".tmp")
         try:

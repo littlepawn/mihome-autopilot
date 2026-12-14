@@ -61,18 +61,19 @@ async def scan_gateway() -> list[dict]:
         from app import gateway
 
         mgr = gateway.manager()
-        if not getattr(mgr, "connected", False):
+        if not mgr.status().get("connected"):
             print("⚠️  网关未连接，跳过网关检查")
             return []
         graphs = await mgr.get_graph_list()
     except Exception as exc:  # noqa: BLE001
         print(f"⚠️  拉网关图失败：{exc}")
         return []
-    return [
-        {"kind": "gateway_graph", "id": str(g.get("id") or g.get("gid") or ""), "name": str(g.get("name") or "")}
-        for g in (graphs or [])
-        if _is_test_name(g.get("name"))
-    ]
+    out = []
+    for g in (graphs or []):
+        gname = str((g.get("userData") or {}).get("name") or g.get("name") or "")
+        if _is_test_name(gname):
+            out.append({"kind": "gateway_graph", "id": str(g.get("id") or g.get("gid") or ""), "name": gname})
+    return out
 
 
 def scan_db() -> dict[str, int]:

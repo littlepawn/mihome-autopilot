@@ -562,6 +562,10 @@ def _build_gateway_action(
         vid = str(a.get("id") or "")
         vname = str(a.get("name") or vid)
         val = a.get("value")
+        if val is None:
+            raise CompileError(f"设置变量「{vname}」缺少 value 值")
+        if isinstance(val, bool):
+            val = 1 if val else 0
         vtype = "varSetString" if isinstance(val, str) else "varSetNumber"
         # 真机里 elements 是「表达式数组」，常量要包成 {"type":"const","value":...}，
         # 直接写裸值网关不报错但会写成空/0
@@ -1369,6 +1373,14 @@ def compile_spec(
             }
 
             exec_node, exec_port = gw_trig, "output"
+            if spec_obj.conditions:
+                c_srcs = [_build_gateway_condition(nb, c, profile, (exec_node, exec_port), cond_descs, var_refs) for c in spec_obj.conditions]
+                c_gate = "logicOr" if spec_obj.condition_logic == "any" else "logicAnd"
+                c_node, c_port = _merge_nodes(nb, c_srcs, c_gate)
+                cond = nb.add("condition")
+                nb.connect(exec_node, cond, exec_port, "trigger")
+                nb.connect(c_node, cond, c_port, "condition")
+                exec_node, exec_port = cond, "met"
             for a in spec_obj.actions:
                 if a.get("kind") in cloud_act_kinds:
                     continue

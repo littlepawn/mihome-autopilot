@@ -50,38 +50,30 @@ def main() -> int:
     if args.stats:
         st = mihome_scene_ids.stats()
         print(f"当前缓存（home_id={home_id}）：")
-        print(f"  触发 {st['trigger_models']} 个型号 / {st['trigger_entries']} 条条件")
-        print(f"  动作 {st['action_models']} 个型号 / {st['action_entries']} 条动作")
-        if not st["trigger_entries"] and not st["action_entries"]:
-            print("\n还是空的。跑一次 python scripts/learn_scene_ids.py 学习。")
+        print(f"  触发 {st['trigger_models']} 个型号 / {st['triggers']} 条条件")
+        print(f"  动作 {st['action_models']} 个型号 / {st['actions']} 条动作")
+        if not st["triggers"] and not st["actions"]:
+            print("\n还是空的。跑一次 python scripts/learn_scene_ids.py 刷新。")
         return 0
 
-    cfg = config.load()
-    prefix = str(cfg.get("cloud_scene_prefix") or "自动托管")
+    print(f"拉取家庭 {home_id} 的米家云端 TCA 目录……")
+    if args.dry_run:
+        print("\n（--dry-run：不强制刷新缓存，仅展示当前统计）")
+        st = mihome_scene_ids.stats()
+        print(f"  触发 {st['trigger_models']} 个型号 / {st['triggers']} 条条件")
+        print(f"  动作 {st['action_models']} 个型号 / {st['actions']} 条动作")
+        return 0
 
-    print(f"拉取账号 {home_id} 的场景……")
     try:
-        scenes = xiaomi_cloud.scene_list(home_id)
+        mihome_scene_ids.fetch_tca(home_id, force=True)
     except Exception as exc:  # noqa: BLE001
-        print(f"❌ 拉场景失败：{exc}")
+        print(f"❌ 拉取米家 TCA 失败：{exc}")
         return 1
 
-    table = mihome_scene_ids.learn_from_scenes(scenes, managed_prefix=prefix)
-    nt = len(table["triggers"])
-    na = len(table["actions"])
-    et = sum(len(v) for v in table["triggers"].values())
-    ea = sum(len(v) for v in table["actions"].values())
-
-    print(f"\n共 {len(scenes)} 条场景（已排除本工具自己建的）：")
-    print(f"  触发 {nt} 个型号 / {et} 条条件")
-    print(f"  动作 {na} 个型号 / {ea} 条动作")
-
-    if args.dry_run:
-        print("\n（--dry-run，没写缓存）")
-        return 0
-
-    mihome_scene_ids.save(home_id, table)
-    print("\n✅ 已写入本地缓存。米家模式下这些条件/动作现在可以正确编排了。")
+    st = mihome_scene_ids.stats()
+    print(f"\n✅ 已刷新本地 TCA 缓存（home_id={home_id}）：")
+    print(f"  触发 {st['trigger_models']} 个型号 / {st['triggers']} 条条件")
+    print(f"  动作 {st['action_models']} 个型号 / {st['actions']} 条动作")
     return 0
 
 
